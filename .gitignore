@@ -1,4 +1,5 @@
-# TLC 产物
+.idea/
+wal.log
+*.log
 spec/states/
 spec/*_TTrace_*
-*.bin

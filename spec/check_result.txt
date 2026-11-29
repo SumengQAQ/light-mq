@@ -1,0 +1,629 @@
+TLC2 Version 2026.07.31.184830 (rev: 30cc360)
+Running breadth-first search Model-Checking with fp 129 and seed 4510120253795053772 with 24 workers on 24 cores with 3493MB heap and 64MB offheap memory [pid: 198923] (Linux 6.6.87.2-microsoft-standard-WSL2 amd64, Ubuntu 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/sumeng/Project/light_mq/spec/MQv2.tla
+Parsing file /tmp/tlc-10685826259078486120/Integers.tla (jar:file:/home/sumeng/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /tmp/tlc-10685826259078486120/Bags.tla (jar:file:/home/sumeng/tla2tools.jar!/tla2sany/StandardModules/Bags.tla)
+Parsing file /tmp/tlc-10685826259078486120/FiniteSets.tla (jar:file:/home/sumeng/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-10685826259078486120/TLC.tla (jar:file:/home/sumeng/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-10685826259078486120/_TLCTrace.tla (jar:file:/home/sumeng/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-10685826259078486120/Naturals.tla (jar:file:/home/sumeng/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-10685826259078486120/Sequences.tla (jar:file:/home/sumeng/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-10685826259078486120/TLCExt.tla (jar:file:/home/sumeng/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Bags
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MQv2
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MQv2
+Starting... (2026-11-29 15:25:07)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-29 15:25:07.
+Error: Invariant DedupOnlyForLiveOrSuccess is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 0
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = <<>>
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = (Q1 :> {} @@ Q2 :> {})
+/\ consumer_cache = (C1 :> {} @@ C2 :> {})
+/\ cache = [u |-> {}, max_event_seq |-> <<>>]
+
+State 2: <SubmitToMiddleware(Q1,GR1,FALSE) line 102, col 5 to line 126, col 117 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 1
+/\ file = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } @@
+  Q2 :> {} )
+/\ frozen = <<>>
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = (Q1 :> {} @@ Q2 :> {})
+/\ consumer_cache = (C1 :> {} @@ C2 :> {})
+/\ cache = [u |-> {1}, max_event_seq |-> (<<Q1, GR1>> :> 1)]
+
+State 3: <SubmitToMiddleware(Q1,GR1,TRUE) line 102, col 5 to line 126, col 117 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 2
+/\ file = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :> {} )
+/\ frozen = <<>>
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = (Q1 :> {} @@ Q2 :> {})
+/\ consumer_cache = (C1 :> {} @@ C2 :> {})
+/\ cache = [u |-> {1, 2}, max_event_seq |-> (<<Q1, GR1>> :> 2)]
+
+State 4: <SubmitToMiddleware(Q2,GR1,FALSE) line 102, col 5 to line 126, col 117 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ frozen = <<>>
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = (Q1 :> {} @@ Q2 :> {})
+/\ consumer_cache = (C1 :> {} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 5: <MoveEventFromFileToTable line 149, col 5 to line 162, col 114 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 6: <Read(G1) line 173, col 22 to line 183, col 123 of module MQv2>
+/\ in_reading = ( G1 :>
+      { { [ u |-> 1,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Pending",
+            seq |-> 1,
+            retry |-> 0,
+            end |-> FALSE ],
+          [ u |-> 2,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Pending",
+            seq |-> 2,
+            retry |-> 0,
+            end |-> TRUE ] } } @@
+  G2 :> {} )
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 7: <DistributeToConsumer(G1,C1) line 194, col 5 to line 202, col 100 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = ( C1 :>
+      { { [ u |-> 1,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Processing",
+            seq |-> 1,
+            retry |-> 0,
+            end |-> FALSE ],
+          [ u |-> 2,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Processing",
+            seq |-> 2,
+            retry |-> 0,
+            end |-> TRUE ] } } @@
+  C2 :> {} )
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 8: <FromNetWorkBufferToConsumerQueue(C1) line 205, col 5 to line 209, col 109 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = ( C1 :>
+      { { [ u |-> 1,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Processing",
+            seq |-> 1,
+            retry |-> 0,
+            end |-> FALSE ],
+          [ u |-> 2,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Processing",
+            seq |-> 2,
+            retry |-> 0,
+            end |-> TRUE ] } } @@
+  C2 :> {} )
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 9: <ConsumerHandleEvent(C1) line 219, col 5 to line 225, col 94 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = ( C1 :>
+      { { [ u |-> 1,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Processing",
+            seq |-> 1,
+            retry |-> 0,
+            end |-> FALSE ],
+          [ u |-> 2,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Processing",
+            seq |-> 2,
+            retry |-> 0,
+            end |-> TRUE ] } } @@
+  C2 :> {} )
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {1, 2} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 10: <HandleComplete(C1) line 228, col 5 to line 245, col 93 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Success",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Success",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :> {} )
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {1, 2} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 11: <ProcessingTimeOut line 314, col 18 to line 322, col 132 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Success",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Success",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :> {} )
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Failed",
+          seq |-> 1,
+          retry |-> 1,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Failed",
+          seq |-> 2,
+          retry |-> 1,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {1, 2} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 12: <Read(G1) line 173, col 22 to line 183, col 123 of module MQv2>
+/\ in_reading = ( G1 :>
+      { { [ u |-> 1,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Failed",
+            seq |-> 1,
+            retry |-> 1,
+            end |-> FALSE ],
+          [ u |-> 2,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Failed",
+            seq |-> 2,
+            retry |-> 1,
+            end |-> TRUE ] } } @@
+  G2 :> {} )
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Success",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Success",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :> {} )
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Failed",
+          seq |-> 1,
+          retry |-> 1,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Failed",
+          seq |-> 2,
+          retry |-> 1,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {1, 2} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 13: <WriteResultToTable line 294, col 5 to line 299, col 115 of module MQv2>
+/\ in_reading = ( G1 :>
+      { { [ u |-> 1,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Failed",
+            seq |-> 1,
+            retry |-> 1,
+            end |-> FALSE ],
+          [ u |-> 2,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Failed",
+            seq |-> 2,
+            retry |-> 1,
+            end |-> TRUE ] } } @@
+  G2 :> {} )
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = (C1 :> {} @@ C2 :> {})
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Success",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Success",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {1, 2} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+State 14: <DistributeToConsumer(G1,C1) line 194, col 5 to line 202, col 100 of module MQv2>
+/\ in_reading = (G1 :> {} @@ G2 :> {})
+/\ func_buffer = (C1 :> {} @@ C2 :> {})
+/\ consumer_queue = (C1 :> {} @@ C2 :> {})
+/\ uid = 3
+/\ file = (Q1 :> {} @@ Q2 :> {})
+/\ frozen = (<<Q1, GR1>> :> {1, 2})
+/\ return_file = (Q1 :> {} @@ Q2 :> {})
+/\ network_buffer = ( C1 :>
+      { { [ u |-> 1,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Processing",
+            seq |-> 1,
+            retry |-> 1,
+            end |-> FALSE ],
+          [ u |-> 2,
+            queue |-> Q1,
+            group |-> GR1,
+            state |-> "Processing",
+            seq |-> 2,
+            retry |-> 1,
+            end |-> TRUE ] } } @@
+  C2 :> {} )
+/\ table = ( Q1 :>
+      { [ u |-> 1,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ],
+        [ u |-> 2,
+          queue |-> Q1,
+          group |-> GR1,
+          state |-> "Processing",
+          seq |-> 2,
+          retry |-> 0,
+          end |-> TRUE ] } @@
+  Q2 :>
+      { [ u |-> 3,
+          queue |-> Q2,
+          group |-> GR1,
+          state |-> "Pending",
+          seq |-> 1,
+          retry |-> 0,
+          end |-> FALSE ] } )
+/\ consumer_cache = (C1 :> {1, 2} @@ C2 :> {})
+/\ cache = [u |-> {1, 2, 3}, max_event_seq |-> (<<Q1, GR1>> :> 2 @@ <<Q2, GR1>> :> 1)]
+
+98313 states generated, 30181 distinct states found, 13213 states left on queue.
+The depth of the complete state graph search is 14.
+Finished in 03s at (2026-11-29 15:25:10)
+Trace exploration spec path: ./MQv2_TTrace_1795937106.tla

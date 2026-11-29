@@ -218,13 +218,10 @@ FromNetWorkBufferToConsumerQueue(consumer) ≜
 UpdateTableWithProcessing(goroutine) ≜
     ∧ before[goroutine] = {} ∧ after[goroutine] ≠ {}
     ∧ after' = [after EXCEPT ![goroutine] = {}]
-    \*∧ table' = [q ∈ QUEUE ↦ table[q] ∪
-    \*        {event ∈ UNION after[goroutine]:
-    \*           event.queue = q ∧ event.u ∉ {x.u: x ∈ table[q]}}]
     ∧ table' = [q ∈ QUEUE ↦ 
                 LET after_uid ≜ {event.u: event ∈ UNION after[goroutine]}
-                    in_pending ≜ {event ∈ table[q]: event.state = Pending ∧ event.u ∈ after_uid}
-                IN  (table[q] \ in_pending) ∪ {[event EXCEPT !.state = Processing]: event ∈ in_pending}
+                    in_pending_or_failed ≜ {event ∈ table[q]: event.state ∈ {Pending, Failed} ∧ event.u ∈ after_uid}
+                IN  (table[q] \ in_pending_or_failed) ∪ {[event EXCEPT !.state = Processing]: event ∈ in_pending_or_failed}
             ]
     ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, cache, consumer_cache, before, frozen, network_buffer, func_buffer⟩
 
@@ -265,9 +262,11 @@ HandleComplete(consumer) ≜
     ∧ UNCHANGED ⟨consumer_queue, uid, file, table, cache, before, after, frozen, network_buffer⟩
 
 \* 网络乱序没建模，但实现里会遇到：
-\*   处理失败、清了去重表，发回复 A，网络卡住
-\*   重试的事件到达，再处理一遍，发回复 B，B 先到
-\*   B 先写库，A 后到，把 B 的结果覆盖了
+\*   处理失败，发回复 A，A 在网络里卡住
+\*   中间件没收到，数据库里一直是 Processing
+\*   超时扫描把 Processing 改成 Failed，触发重试
+\*   重试成功，发回复 B，B 先到，落库成 Success
+\*   A 这时才到，内容还是 Failed，没有条件更新就覆盖了 Success
 \*
 \* 条件更新就是挡这个的：
 \*   返回 Success / Dead   终态，无条件写
@@ -284,6 +283,30 @@ PickOne(S, u) ≜
     THEN CHOOSE e ∈ S: e.u = u ∧ e.state ∈ {Success, Dead}
     ELSE CHOOSE e ∈ S: e.u = u ∧ ¬(∃ f ∈ S: f.u = u ∧ f.retry > e.retry)
 
+\* 把 return_file 里的终态写进表。
+\*
+\* 这里没有建模排他锁，理由：
+\*   实现里落库是一条
+\*     UPDATE ... WHERE uid = ? AND state IN ('Processing', 'Failed')
+\*   如果分发事务还锁着这行，这条 UPDATE 会等锁。
+\*   但分发只有三毫秒（BEGIN、SELECT FOR UPDATE、改 Processing、COMMIT），
+\*   消费者的处理至少几十毫秒，返回落库的时候锁早放了。
+\*   真撞上了，等锁也不影响结果：锁一放条件成立，一样改成功。
+\*
+\* 条件更新本身是建模了的，靠 PickOne 表达：
+\*   终态（Success / Dead）优先，否则挑 retry 最大的。
+\*   所以迟到的 Failed 盖不掉已有的 Success。
+\*
+\* 还有一种情况规约里没完全建模：table 里是 Success，return_file 里是 Failed。
+\* 按这里的写法会覆盖，但实现里 SQL 带 WHERE 条件：
+\*   UPDATE ... WHERE state IN ('Processing', 'Failed')
+\* Success 和 Dead 不在范围内，影响 0 行，不会被改回去。
+\*
+\* 而且这种事件在数据库里是 Success，Read 只读 Pending 或 Failed，根本读不到，
+\* 不会被重新分发，也就不会再产生新的 Failed。
+\*
+\* PickOne 只看了 return_file 内部，没和 table 合并比较，
+\* 严格说和实现有差异。结果一致是因为上面那条业务路径走不到。
 WriteResultToTable ≜
     ∧ ∃ q ∈ QUEUE: return_file[q] ≠ {}
     ∧ table' = [x ∈ QUEUE ↦

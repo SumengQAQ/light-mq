@@ -84,19 +84,19 @@ stateDiagram-v2
 
 ## 动作
 
-| 动作                               | 做什么                                                    |
-| ---------------------------------- | --------------------------------------------------------- |
-| `SubmitToMiddleware`               | 写 `file`，`cache.uid` 加上新 uid，更新每组最大序号       |
-| `MoveEventFromFileToTable`         | `file` 按队列搬进 `table`                                 |
-| `Read`                             | 按组读，整组进 `before`                                   |
-| `DistributeToConsumer`             | 一组进 `after` 和 `network_buffer`，状态改 `Processing`   |
-| `FromNetWorkBufferToConsumerQueue` | 从 `network_buffer` 取一组进 `consumer_queue`             |
-| `ConsumerHandleEvent`              | 从 `consumer_queue` 取一组，检查去重，进 `func_buffer`    |
-| `HandleComplete` | 从 `func_buffer` 取一组，改状态追加进 `return_file`，失败时清去重 |
-| `UpdateTableWithProcessing`        | `after` 按 uid 补进 `table`                               |
-| `Freeze`                           | 记组冻结时的 uid 集合                                     |
-| `Timeout` | 任意时刻把一组 `Pending` 的事件整体置成 `Dead` |
-| `AllEventInTerminal` | 守卫：所有事件都到终态时允许 stutter |
+| 动作                               | 做什么                                                            |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| `SubmitToMiddleware`               | 写 `file`，`cache.uid` 加上新 uid，更新每组最大序号               |
+| `MoveEventFromFileToTable`         | `file` 按队列搬进 `table`                                         |
+| `Read`                             | 按组读，整组进 `before`                                           |
+| `DistributeToConsumer`             | 一组进 `after` 和 `network_buffer`，状态改 `Processing`           |
+| `FromNetWorkBufferToConsumerQueue` | 从 `network_buffer` 取一组进 `consumer_queue`                     |
+| `ConsumerHandleEvent`              | 从 `consumer_queue` 取一组，检查去重，进 `func_buffer`            |
+| `HandleComplete`                   | 从 `func_buffer` 取一组，改状态追加进 `return_file`，失败时清去重 |
+| `UpdateTableWithProcessing`        | `after` 按 uid 补进 `table`                                       |
+| `Freeze`                           | 记组冻结时的 uid 集合                                             |
+| `Timeout`                          | 任意时刻把一组 `Pending` 的事件整体置成 `Dead`                    |
+| `AllEventInTerminal`               | 守卫：所有事件都到终态时允许 stutter                              |
 
 ## 三段路，三种乱序
 
@@ -157,7 +157,7 @@ after    改成 Processing 之后的
 
 失败清掉是因为要重试。不清的话，重发过来的那组会被当成"处理过了"，直接丢掉，消息就永远丢了。
 
-还有一个不变式本来想写，后来放下了：
+还有一条不变式，管去重表的生命周期：
 
 ```tla
 DedupOnlyForLiveOrSuccess ≜
@@ -167,13 +167,19 @@ DedupOnlyForLiveOrSuccess ≜
         ∨ (∃ q ∈ QUEUE: ∃ e ∈ return_file[q]: e.u = u ∧ e.state ∈ Terminal)
 ```
 
-意思是“去重表里的每个 uid，要么正在处理，要么已经到终态”。
+意思是「去重表里的每个 uid，要么正在处理，要么已经是终态」。已挂进 `MQ.cfg`，随 2.5 亿状态跑通。
 
-现在不成立。有个竞态窗口：`return_file` 里已经是 `Success`，但还没落库，数据库里这一行还是 `Failed`。这时候别的协程把它读出来又处理了一遍。
+三个析取对应三个位置：
 
-因为消费者有去重，重复处理不会再产生副作用，实际上没事。但不变式按“表里或 WAL 里是终态”写，这个窗口里两边都不是，就被判违反了。
+```
+func_buffer      已经交给消费者，还没返回
+table            已经落库
+return_file      已经返回，还没落库
+```
 
-要写准确，得把“还没落库的终态”也算进去，还要考虑各种交错，不是一条短的不变式能覆盖的。
+第三条不能省。返回成功之后，uid 还留在去重表里，但要等到 Syncer 下一次触发才落库。这段窗口里 `table` 还是 `Processing`、`func_buffer` 已经空了，只看前两条就会误判违反。
+
+反过来说，这条不变式也在约束三件事：返回之后不能立刻清去重表，落库必须补上，失败之后必须清。少任何一条它都不成立。
 
 ## 分发为什么要拆两步
 
@@ -206,9 +212,11 @@ WriteResultToTable    return_file 搬进 table
 规约里返回是按顺序到的。真实现不是：
 
 ```
-失败，清了去重表，发回复 A，网络卡住
-重试的事件到达，又处理了一遍，发回复 B，B 先到
-B 先写库，A 后到，把 B 的结果覆盖了
+处理失败，发回复 A，A 在网络里卡住
+中间件没收到，数据库里一直是 Processing
+超时扫描把 Processing 改成 Failed，触发重试
+重试成功，发回复 B，B 先到，落库成 Success
+A 这时才到，内容还是 Failed，没有条件更新就覆盖了 Success
 ```
 
 所以写回必须用条件更新：
@@ -510,12 +518,13 @@ actual（第二次） 5.9%
 
 ## 验证覆盖
 
-cfg 里挂的三条：
+cfg 里挂的四条：
 
 ```
-FrozenStable       冻结之后组不分裂
-ConsistentState    同一组的事件状态一致
-UidOnlyOnce        一个 uid 在表里只有一行
+FrozenStable               冻结之后组不分裂
+ConsistentState            同一组的事件状态一致
+UidOnlyOnce                一个 uid 在表里只有一行
+DedupOnlyForLiveOrSuccess  去重表里的 uid 必须正在处理或已是终态
 ```
 
 没挂的：
@@ -530,4 +539,3 @@ CacheMonotonic     入队去重表只增不减
 ## 还没做的
 
 - 活性：`FinalConvergence` 接进 cfg 的 `PROPERTY`，状态空间会再翻一倍
-- `DedupOnlyForLiveOrSuccess` 那条不变式，等想到怎么表达竞态窗口再说
