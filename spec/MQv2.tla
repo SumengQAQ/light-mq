@@ -35,11 +35,11 @@
 
 EXTENDS Integers, Bags, FiniteSets, TLC
 
-VARIABLES consumer_queue, uid, file, return_file, table, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer
+VARIABLES consumer_queue, uid, file, return_file, table, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer, dispatch
 
 CONSTANTS QUEUE, CONSUMER, GOROUTINES, GROUPS, MAX_UID, MAX_RETRY
 
-vars ≜ ⟨consumer_queue, uid, file, return_file, table, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer⟩
+vars ≜ ⟨consumer_queue, uid, file, return_file, table, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer, dispatch⟩
 
 Pending ≜ "Pending"
 Processing ≜ "Processing"
@@ -89,6 +89,7 @@ Init ≜
     ∧ frozen = ⟨⟩
     ∧ network_buffer = [c ∈ CONSUMER ↦ {}]
     ∧ func_buffer = [c ∈ CONSUMER ↦ {}]
+    ∧ dispatch ∈ [QUEUE × GROUPS → CONSUMER]
 
 \* ---------------------------------------------------------------------------
 \* 入队
@@ -123,7 +124,7 @@ SubmitToMiddleware(queue, group, end) ≜
                 ∧ file' = [file EXCEPT ![queue] = @ ∪ {event}]
                 ∧ cache' = [cache EXCEPT !.u = @ ∪ {new_uid}, !.max_event_seq[⟨queue, group⟩] = @ + 1]
 
-    ∧ UNCHANGED ⟨consumer_queue, return_file, table, consumer_cache, in_reading, frozen, network_buffer, func_buffer⟩
+    ∧ UNCHANGED ⟨consumer_queue, return_file, table, consumer_cache, in_reading, frozen, network_buffer, func_buffer, dispatch⟩
 
 \* ---------------------------------------------------------------------------
 \* 落库
@@ -159,7 +160,7 @@ MoveEventFromFileToTable ≜
                 IN table[x] ∪ processed]
     ∧ file' = [q ∈ QUEUE ↦ {}]
     ∧ FreezeBody
-    ∧ UNCHANGED ⟨consumer_queue, uid, return_file, cache, consumer_cache, in_reading, network_buffer, func_buffer⟩
+    ∧ UNCHANGED ⟨consumer_queue, uid, return_file, cache, consumer_cache, in_reading, network_buffer, func_buffer, dispatch⟩
 
 \* ---------------------------------------------------------------------------
 \* 读和分发
@@ -180,7 +181,7 @@ Read(goroutine) ≜
               \* 而且不能在自己已经读过的里面！
               ∧ the_uids ∩ {e.u: e ∈ UNION in_reading[goroutine]} = {}
               ∧ in_reading' = [in_reading EXCEPT ![goroutine] = @ ∪ {event_group}]
-    ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, table, cache, consumer_cache, frozen, network_buffer, func_buffer⟩
+    ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, table, cache, consumer_cache, frozen, network_buffer, func_buffer, dispatch⟩
 
 \* 把 before 里的一组挪到 after 和消费者队列，状态改成 Processing。
 \*
@@ -190,24 +191,26 @@ Read(goroutine) ≜
 \* 要建模传输乱序的话，得先挪进缓冲区，再由另一个动作 ∃ 取进 consumer_queue。
 
 \* 因为是先写数据库再分发，那直接合并到一起就行，反正读的地方有排他锁挡着
-DistributeToConsumer(goroutine, consumer) ≜
+DistributeToConsumer(goroutine) ≜
     ∧ in_reading[goroutine] ≠ {}
     ∧ ∃ event_group ∈ in_reading[goroutine]:
         LET in_processing ≜ {[event EXCEPT !.state = Processing]: event ∈ event_group}
+            consumer ≜ dispatch[⟨(CHOOSE x ∈ in_processing: TRUE).queue, (CHOOSE x ∈ in_processing: TRUE).group⟩]
             the_uids ≜ {event.u: event ∈ event_group}
         IN  ∧ network_buffer' = [network_buffer EXCEPT ![consumer] = @ ∪ {in_processing}]
             ∧ in_reading' = [in_reading EXCEPT ![goroutine] = @ \ {event_group}]
             \* 此时数据库中的状态要么是pending要么是failed，因为有排他锁，所以不可能是success或者dead
             \* 老实了，可能是dead，参见check_result.txt，那改成只有pending或者faild才能变成processing吧
+            \* 这个是在没有固定分配之前的bug，等会在这里把条件更新取消，再试一遍
             ∧ table' = [q ∈ QUEUE ↦ {IF event.u ∈ the_uids ∧ event.state ∉ Terminal THEN [event EXCEPT !.state = Processing] ELSE event: event ∈ table[q]}]
-    ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, cache, consumer_cache, frozen, func_buffer⟩
+    ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, cache, consumer_cache, frozen, func_buffer, dispatch⟩
 
 FromNetWorkBufferToConsumerQueue(consumer) ≜
     ∧ network_buffer[consumer] ≠ {}
     ∧ LET event_group ≜ CHOOSE x ∈ network_buffer[consumer]: TRUE
       IN  ∧ consumer_queue' = [consumer_queue EXCEPT ![consumer] = @ ∪ {event_group}]
           ∧ network_buffer' = [network_buffer EXCEPT ![consumer] = @ \ {event_group}]
-          ∧ UNCHANGED ⟨uid, file, return_file, table, cache, consumer_cache, in_reading, frozen, func_buffer⟩
+          ∧ UNCHANGED ⟨uid, file, return_file, table, cache, consumer_cache, in_reading, frozen, func_buffer, dispatch⟩
 
 \* 模拟消费者返回结果。
 \*
@@ -223,7 +226,7 @@ ConsumerHandleEvent(consumer) ≜
         \* 而且这块如果处理完突然又来了的话，也挡不住
         ∧ func_buffer' = [func_buffer EXCEPT ![consumer] = @ ∪ {event_group}]
         ∧ consumer_cache' = [consumer_cache EXCEPT ![consumer] = @ ∪ {event.u: event ∈ event_group}]
-        ∧ UNCHANGED ⟨uid, file, return_file, table, cache, in_reading, frozen, network_buffer⟩
+        ∧ UNCHANGED ⟨uid, file, return_file, table, cache, in_reading, frozen, network_buffer, dispatch⟩
 
 HandleComplete(consumer) ≜
     ∃ event_group ∈ func_buffer[consumer]:
@@ -243,7 +246,7 @@ HandleComplete(consumer) ≜
                         @ ∪ {[event EXCEPT !.state = Failed, !.retry = @ + 1]: event ∈ event_group}]
                        \* 如果是失败了，就把这些uid从自己的去重表中清理掉
                        ∧ consumer_cache' = [consumer_cache EXCEPT ![consumer] = @ \ {event.u: event ∈ event_group}]
-    ∧ UNCHANGED ⟨consumer_queue, uid, file, table, cache, in_reading, frozen, network_buffer⟩
+    ∧ UNCHANGED ⟨consumer_queue, uid, file, table, cache, in_reading, frozen, network_buffer, dispatch⟩
 
 \* 网络乱序没建模，但实现里会遇到：
 \*   处理失败，发回复 A，A 在网络里卡住
@@ -297,7 +300,7 @@ WriteResultToTable ≜
           (table[x] \ {e ∈ table[x]: e.u ∈ {y.u: y ∈ return_file[x]}})
           ∪ {PickOne(return_file[x], u): u ∈ {y.u: y ∈ return_file[x]}}]
     ∧ return_file' = [x ∈ QUEUE ↦ {}]
-    ∧ UNCHANGED ⟨consumer_queue, uid, file, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer⟩
+    ∧ UNCHANGED ⟨consumer_queue, uid, file, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer, dispatch⟩
 
 PendingTimeout ≜
     \* 直接找数据库中不带end的消息组，然后给整组设置为Dead
@@ -309,7 +312,7 @@ PendingTimeout ≜
         ∧ event.state = Pending
         ∧ LET event_group ≜ {x ∈ table[q]: x.group = event.group}
           IN  ∧ table' = [table EXCEPT ![q] = (@ \ event_group) ∪ {[e EXCEPT !.state = Dead]: e ∈ event_group}]
-              ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer⟩
+              ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer, dispatch⟩
 
 ProcessingTimeOut ≜
     ∃ q ∈ QUEUE: ∃ event ∈ table[q]:
@@ -320,7 +323,7 @@ ProcessingTimeOut ≜
               ∧ IF    event.retry = MAX_RETRY
                 THEN  table' = [table EXCEPT ![q] = (@ \ event_group) ∪ {[e EXCEPT !.state = Dead]: e ∈ event_group}]
                 ELSE  table' = [table EXCEPT ![q] = (@ \ event_group) ∪ {[e EXCEPT !.state = Failed, !.retry = @ + 1]: e ∈ event_group}]
-        ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer⟩
+        ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, cache, consumer_cache, in_reading, frozen, network_buffer, func_buffer, dispatch⟩
 
 
 AllEventInTermainal ≜
@@ -376,8 +379,7 @@ Symmetry == Permutations(QUEUE) ∪ Permutations(CONSUMER) ∪ Permutations(GORO
 Next ≜
     ∨ ∃ q ∈ QUEUE: ∃ g ∈ GROUPS: ∃ end ∈ BOOLEAN: SubmitToMiddleware(q, g, end)
     ∨ MoveEventFromFileToTable
-    ∨ ∃ g ∈ GOROUTINES: Read(g)
-    ∨ ∃ g ∈ GOROUTINES: ∃ c ∈ CONSUMER: DistributeToConsumer(g, c)
+    ∨ ∃ g ∈ GOROUTINES: Read(g) ∨ DistributeToConsumer(g)
     ∨ ∃ c ∈ CONSUMER: FromNetWorkBufferToConsumerQueue(c) ∨ ConsumerHandleEvent(c) ∨ HandleComplete(c)
     ∨ WriteResultToTable
     ∨ PendingTimeout
@@ -390,7 +392,7 @@ Spec ≜
     ∧ WF_vars(∃ q ∈ QUEUE: ∃ g ∈ GROUPS: ∃ end ∈ BOOLEAN: SubmitToMiddleware(q, g, end))
     ∧ WF_vars(MoveEventFromFileToTable)
     ∧ WF_vars(∃ g ∈ GOROUTINES: Read(g))
-    ∧ WF_vars(∃ g ∈ GOROUTINES: ∃ c ∈ CONSUMER: DistributeToConsumer(g, c))
+    ∧ WF_vars(∃ g ∈ GOROUTINES: DistributeToConsumer(g))
     ∧ WF_vars(∃ c ∈ CONSUMER: FromNetWorkBufferToConsumerQueue(c))
     ∧ WF_vars(∃ c ∈ CONSUMER: ConsumerHandleEvent(c))
     ∧ WF_vars(∃ c ∈ CONSUMER: HandleComplete(c))

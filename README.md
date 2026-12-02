@@ -62,7 +62,7 @@ flowchart LR
     F -->|批量落库| T["table[q]<br/>事件组状态"]
 
     T -->|按完整事件组读取| R["in_reading[g]<br/>领取临界区"]
-    R -->|事务内改 Processing<br/>记录 consumer_owner| NB["network_buffer[c]"]
+    R -->|事务内改 Processing<br/>使用固定消费者归属| NB["network_buffer[c]"]
 
     NB -->|网络到达| CQ["consumer_queue[c]"]
     CQ -->|消费者入口去重| FB["func_buffer[c]<br/>正在处理"]
@@ -77,15 +77,21 @@ flowchart LR
 
 ## 规约状态
 
-当前主要规约是 [`spec/MQv2.tla`](./spec/MQv2.tla)，配置文件是 [`spec/MQv2.cfg`](./spec/MQv2.cfg)。v2 已经包含 `in_reading`、网络缓冲区、消费者队列、处理缓冲区、超时和条件写回等方向，但还没有加入 ADR-0003 中的 `consumer_owner`。
+当前主要规约是 [`spec/MQv2.tla`](./spec/MQv2.tla)。v2 已经包含 `in_reading`、网络缓冲区、消费者队列、处理缓冲区、超时和条件写回，并用不变的 `dispatch[(queue, group)]` 映射抽象事件组的固定消费者归属；生产侧真正持久化的 `consumer_owner` 字段仍未实现。
 
 `spec/check_result2.txt` 保存过一个重要反例：同一事件组第一次发送给 C1，失败后第二次发送给 C2；由于去重缓存按消费者隔离，C2 无法看到 C1 的去重记录。这个反例正是固定消费者归属设计的来源，不应被当成当前规约已经通过的结果。
 
-运行 v2 规约：
+使用 `common.cfg` 进行完整状态空间检查：
 
 ```bash
 cd spec
-java -cp ~/tla2tools.jar tlc2.TLC -deadlock -config MQv2.cfg MQv2.tla
+java -cp ~/tla2tools.jar tlc2.TLC -deadlock -config common.cfg MQv2.tla
+```
+
+`simulation.cfg` 用于 `MAX_UID = 3、MAX_RETRY = 2` 的仿真。该配置不能再进行完整穷举，使用 `num = 10000` 的仿真检查已经通过；仿真通过不等于完整状态空间证明。运行方式如下：
+
+```bash
+java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=10000 -config simulation.cfg MQv2.tla
 ```
 
 仓库中的 [`spec/MQ.tla`](./spec/MQ.tla)、[`spec/MQ.md`](./spec/MQ.md) 和 [`spec/结果.txt`](./spec/结果.txt) 属于较早版本，仍然包含 `before`、`after` 等旧模型内容，不能作为当前 v2 设计的完整说明。
@@ -99,7 +105,7 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -config MQv2.cfg MQv2.tla
 - 事件组重试时保持第一次分发的逻辑消费者归属。
 - 消费者入口可以通过按消费者隔离的缓存拦截重复投递。
 
-其中最后两项还需要把 `consumer_owner`、网络重复发送和缓存生命周期正式加入规约或实现后，才能进行完整验证。
+其中最后两项还需要把生产侧 `consumer_owner` 持久化、网络重复发送和缓存生命周期正式加入规约或实现后，才能进行完整验证。
 
 ## 已知限制
 
@@ -123,6 +129,7 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -config MQv2.cfg MQv2.tla
     ├── MQ.tla          旧版规约
     ├── MQ.md           旧版规约说明
     ├── MQv2.tla        当前规约方向
-    ├── MQv2.cfg        v2 TLC 配置
+    ├── common.cfg      小规模完整检查配置
+    ├── simulation.cfg  3 uid、2 retry 仿真配置
     └── check_result2.txt
 ```
