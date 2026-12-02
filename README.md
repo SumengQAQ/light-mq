@@ -88,10 +88,10 @@ cd spec
 java -cp ~/tla2tools.jar tlc2.TLC -deadlock -config common.cfg MQv2.tla
 ```
 
-`simulation.cfg` 用于 `MAX_UID = 3、MAX_RETRY = 2` 的仿真。该配置不能再进行完整穷举，使用 `num = 10000` 的仿真检查已经通过；仿真通过不等于完整状态空间证明。运行方式如下：
+`simulation.cfg` 用于 `MAX_UID = 3、MAX_RETRY = 2` 的仿真。该配置不能再进行完整穷举，使用 `num = 100000` 的仿真检查已经通过；仿真通过不等于完整状态空间证明。运行方式如下：
 
 ```bash
-java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=10000 -config simulation.cfg MQv2.tla
+java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulation.cfg MQv2.tla
 ```
 
 仓库中的 [`spec/MQ.tla`](./spec/MQ.tla)、[`spec/MQ.md`](./spec/MQ.md) 和 [`spec/结果.txt`](./spec/结果.txt) 属于较早版本，仍然包含 `before`、`after` 等旧模型内容，不能作为当前 v2 设计的完整说明。

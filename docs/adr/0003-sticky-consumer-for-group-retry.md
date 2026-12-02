@@ -90,7 +90,7 @@ Processing -> Failed -> Processing
 ## 规约验证
 
 - `common.cfg` 使用 `MAX_UID = 2`、`MAX_RETRY = 1`，进行完整状态空间检查并通过；当前结果为 3,079,405 个状态生成、685,357 个不同状态，未发现错误。
-- `simulation.cfg` 使用 `MAX_UID = 3`、`MAX_RETRY = 2`，状态空间不再进行完整穷举，改用 TLC 仿真；`num = 10000` 的仿真检查已通过。
+- `simulation.cfg` 使用 `MAX_UID = 3`、`MAX_RETRY = 2`，状态空间不再进行完整穷举，改用 TLC 仿真；`num = 100000` 的仿真检查已通过。
 - 因此，3 uid、2 retry 的结果应理解为抽样仿真通过，不能等同于完整状态空间证明；完整穷举结论只适用于较小的 `common.cfg` 配置。
 
 ## 备选方案
