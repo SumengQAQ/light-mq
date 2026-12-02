@@ -42,7 +42,7 @@ stateDiagram-v2
 
 一个事件组第一次实际分发时，需要记录它的消费者归属；之后无论进入 `Failed` 重试多少次，都只能重新发送给第一次分配到的逻辑消费者。消费者自身可以把这个逻辑消费者分配给不同实例，但这属于消费者侧的负载均衡职责。
 
-这个设计已经通过 [ADR-0003](./docs/adr/0003-sticky-consumer-for-group-retry.md) 确认；当前 v2 规约已经用不变的 `dispatch[(queue, group)]` 映射抽象固定消费者归属，但生产侧持久化的 `consumer_owner` 仍未实现到数据库和 Go 代码中。
+这个设计已经通过 [ADR-0003](./docs/adr/0003-sticky-consumer-for-group-retry.md) 确认；当前 v2 规约已经用不变的 `dispatch[(queue, group)]` 映射实现固定消费者归属。生产实现可以把它落成持久化的 `consumer_owner` 字段，但这属于规约抽象之外的工程落地方式。
 
 ### 消费端去重
 
@@ -77,7 +77,7 @@ flowchart LR
 
 ## 规约状态
 
-当前主要规约是 [`spec/MQv2.tla`](./spec/MQv2.tla)。v2 已经包含 `in_reading`、网络缓冲区、消费者队列、处理缓冲区、超时和条件写回，并用不变的 `dispatch[(queue, group)]` 映射抽象事件组的固定消费者归属；生产侧真正持久化的 `consumer_owner` 字段仍未实现。
+当前主要规约是 [`spec/MQv2.tla`](./spec/MQv2.tla)。v2 已经包含 `in_reading`、网络缓冲区、消费者队列、处理缓冲区、超时和条件写回，并用不变的 `dispatch[(queue, group)]` 映射抽象事件组的固定消费者归属；生产侧如何持久化和恢复这份归属属于实现细节，规约不展开具体字段或存储方案。
 
 `spec/check_result2.txt` 保存过一个重要反例：同一事件组第一次发送给 C1，失败后第二次发送给 C2；由于去重缓存按消费者隔离，C2 无法看到 C1 的去重记录。这个反例正是固定消费者归属设计的来源，不应被当成当前规约已经通过的结果。
 
@@ -105,7 +105,7 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 - 事件组重试时保持第一次分发的逻辑消费者归属。
 - 消费者入口可以通过按消费者隔离的缓存拦截重复投递。
 
-其中最后两项还需要把生产侧 `consumer_owner` 持久化、网络重复发送和缓存生命周期正式加入规约或实现后，才能进行完整验证。
+其中网络重复发送和缓存生命周期还需要正式加入规约或实现后，才能进行完整验证；固定消费者归属已经由当前 v2 中的 `dispatch` 映射覆盖。
 
 ## 已知限制
 
