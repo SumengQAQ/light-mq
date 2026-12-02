@@ -42,7 +42,7 @@ stateDiagram-v2
 
 一个事件组第一次实际分发时，需要记录它的消费者归属；之后无论进入 `Failed` 重试多少次，都只能重新发送给第一次分配到的逻辑消费者。消费者自身可以把这个逻辑消费者分配给不同实例，但这属于消费者侧的负载均衡职责。
 
-这个设计已经通过 [ADR-0003](./docs/adr/0003-sticky-consumer-for-group-retry.md) 确认，但 `consumer_owner` 尚未实现到当前 v2 规约和 Go 代码中，因此不能把它理解成当前代码已经具备的能力。
+这个设计已经通过 [ADR-0003](./docs/adr/0003-sticky-consumer-for-group-retry.md) 确认；当前 v2 规约已经用不变的 `dispatch[(queue, group)]` 映射抽象固定消费者归属，但生产侧持久化的 `consumer_owner` 仍未实现到数据库和 Go 代码中。
 
 ### 消费端去重
 
