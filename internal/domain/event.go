@@ -2,64 +2,8 @@ package domain
 
 import (
 	"bytes"
-	"fmt"
 	"regexp"
 )
-
-type State string
-
-const (
-	StatePending    State = "Pending"
-	StateProcessing State = "Processing"
-	StateSuccess    State = "Success"
-	StateFailed     State = "Failed"
-	StateDead       State = "Dead"
-)
-
-type TransferError struct {
-	From State
-	To   State
-	Err  error
-}
-
-func (t TransferError) Unwrap() error { return t.Err }
-
-func (t TransferError) Error() string {
-	return fmt.Sprintf("transfer error, from: %s, to: %s", t.From, t.To)
-}
-
-// StateTransitionMatrix from: to: bool
-var StateTransitionMatrix = map[State]map[State]bool{
-	StatePending: {StatePending: false, StateProcessing: true,
-		StateSuccess: false, StateFailed: false, StateDead: false,
-	},
-	StateProcessing: {
-		StatePending: false, StateProcessing: false,
-		StateSuccess: true, StateFailed: true, StateDead: true,
-	},
-	StateSuccess: {
-		StatePending: false, StateProcessing: false,
-		StateSuccess: false, StateFailed: false, StateDead: false,
-	},
-	// NOTE StateFailed → StateFailed
-	// 不把整个事件组返回，只返回这个事件组处理失败还是成功，这样就不需要考虑Retry的比较问题
-	// 无需额外条件，已保证Retry是单增的
-	StateFailed: {
-		StatePending: false, StateProcessing: true,
-		StateSuccess: false, StateFailed: true, StateDead: false,
-	},
-	StateDead: {
-		StatePending: false, StateProcessing: false,
-		StateSuccess: false, StateFailed: false, StateDead: false,
-	},
-}
-
-func (from State) CanTransferTo(to State) error {
-	if StateTransitionMatrix[from][to] {
-		return nil
-	}
-	return &TransferError{From: from, To: to}
-}
 
 type (
 	MessageID string
@@ -115,7 +59,10 @@ func IsComplete(events []Event) bool {
 			// 1. 这组没end事件，直接写入
 			// 2. 这组有end事件，且新到达的end事件的seq较大，不写入
 			// 3. 这组有end事件，且新到达是end事件的seq较小，写入并清理（ADR-0004）
-			// 看来写入end事件的时候要把这个事件组锁住才行，否则会出现写偏斜
+			// 不对，如果这组已经有end事件了，无论新到达的end的seq是大还是小，都不能写入
+			// 因为可能这个事件组已经被读取到了，此时如果清理事件的话必定会造成数据不一致的情况
+			// 所以必须以第一个到达的end为准
+			// 而且写入end事件的时候要把这个事件组锁住才行，否则会出现写偏斜，已经用 EventStateDB 物化冲突解决了这一点
 			// 在同一组内不应该出现这么多end事件，即使出现了多个end事件，也只是锁这一组而已，影响范围可控
 			// if endSeq != 0 {
 			// 	return false
@@ -188,14 +135,14 @@ func CheckEventGroupIsValid(events []Event) bool {
 		return true
 	}
 
-	all := func(f func(e Event) bool) bool {
-		for _, event := range events {
-			if !f(event) {
-				return false
-			}
-		}
-		return true
-	}
+	// all := func(f func(e Event) bool) bool {
+	// 	for _, event := range events {
+	// 		if !f(event) {
+	// 			return false
+	// 		}
+	// 	}
+	// 	return true
+	// }
 
 	distinct := func(f func(e Event) any) bool {
 		set := map[any]struct{}{}
@@ -209,27 +156,34 @@ func CheckEventGroupIsValid(events []Event) bool {
 	}
 
 	once := func(f func(e Event) any, target any) bool {
-		count := 0
+		seen := false
 		for _, event := range events {
 			if f(event) == target {
-				count++
+				if seen {
+					return false
+				}
+				seen = true
 			}
 		}
-		return count == 1
+		return seen
 	}
 
-	if !all(func(e Event) bool { return e.QueueID == events[0].QueueID }) ||
-		!all(func(e Event) bool { return e.GroupName == events[0].GroupName }) ||
-		!all(func(e Event) bool { return e.State == events[0].State }) ||
-		!all(func(e Event) bool { return e.Retry == events[0].Retry }) {
+	// NOTE 整个去掉，因为检索的条件就是 QueueID 与 GroupName，因此不会出现不一致的情况
+	// if !all(func(e Event) bool { return e.QueueID == events[0].QueueID }) ||
+	// 	!all(func(e Event) bool { return e.GroupName == events[0].GroupName }) {
+	// 	return false
+	// }
+
+	// NOTE MessageID 是PK/UK，必定唯一
+	// if !distinct(func(e Event) any { return e.MessageID }) ||
+	// 	!distinct(func(e Event) any { return e.Seq }) {
+	// 	return false
+	// }
+	if !distinct(func(e Event) any { return e.Seq }) {
 		return false
 	}
 
-	if !distinct(func(e Event) any { return e.MessageID }) ||
-		!distinct(func(e Event) any { return e.Seq }) {
-		return false
-	}
-
+	// WARN 因为写入截止事件的时候会做清理，所以这个实际上也不需要了，但是暂时先留着，等到写完插入事件的部分再说
 	if !once(func(e Event) any { return e.End }, true) {
 		return false
 	}
