@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
-	"slices"
 )
 
 type State string
@@ -43,11 +42,8 @@ var StateTransitionMatrix = map[State]map[State]bool{
 		StateSuccess: false, StateFailed: false, StateDead: false,
 	},
 	// NOTE StateFailed → StateFailed
-	// 1. 被分派，状态为Processing，消费者处理后为Failed，但是返回结果未到，称为A，A.Retry = 1
-	// 2. Processing超时，转为Failed，再次被重发状态为Processing，仍为Failed，但是返回结果未到，称为B，B.Retry = 2
-	// 3. Processing超时，转为Failed，再次被重发状态为Processing，仍为Failed，但是返回结果未到，称为C，B.Retry = 3
-	// 4. 此时ABC可以任意顺序返回，只要保证Retry是单调递增的，结果就是收敛的
-	// 因此此处仍需比较Retry，StateFailed → StateFailed只是状态转移的必要条件
+	// 不把整个事件组返回，只返回这个事件组处理失败还是成功，这样就不需要考虑Retry的比较问题
+	// 无需额外条件，已保证Retry是单增的
 	StateFailed: {
 		StatePending: false, StateProcessing: true,
 		StateSuccess: false, StateFailed: true, StateDead: false,
@@ -72,6 +68,8 @@ type (
 	GroupName string
 )
 
+// Event 这个在数据库里面的时候还是用个外键啥的吧，把公共的部分提取出来得了
+// 这样的话 CheckEventGroupIsValid 也能少检查一些
 type Event struct {
 	MessageID MessageID
 	QueueID   QueueID
@@ -87,12 +85,23 @@ func (e Event) IsTerminal() bool {
 	return e.State == StateSuccess || e.State == StateDead
 }
 
+func (e Event) TransferTo(state State) (Event, error) {
+	if err := e.State.CanTransferTo(state); err != nil {
+		return Event{}, err
+	}
+	// 因为是值接收者方法，所以不会影响原来的事件
+	e.State = state
+	e.Payload = bytes.Clone(e.Payload)
+	return e, nil
+}
+
 type Result struct {
 	QueueID   QueueID
 	GroupName GroupName
 	Success   bool
 }
 
+// IsComplete 这个函数有啥用吗，我从数据库读的时候就肯定是只读收集完毕的事件组，那就没有必要再校验一遍了……
 func IsComplete(events []Event) bool {
 	if len(events) == 0 {
 		return false
@@ -137,7 +146,7 @@ func IsComplete(events []Event) bool {
 }
 
 // SubscriptionRule 初始化时向中间件注册各个消费者的
-type SubscriptionRule map[QueueID][]regexp.Regexp
+type SubscriptionRule map[QueueID][]*regexp.Regexp
 
 func CanClaim(events []Event, rule SubscriptionRule) bool {
 	if len(events) == 0 {
@@ -163,49 +172,113 @@ func MarkProcessing(events []Event) ([]Event, error) {
 		return nil, nil
 	}
 
-	state := events[0].State
-	if err := state.CanTransferTo(StateProcessing); err != nil {
-		return nil, err
-	}
-	// 是浅拷贝，理论上Payload没人会去动，但是额外给Payload处理一下
-	inProcessing := slices.Clone(events)
-	for _, event := range inProcessing {
-		event.State = StateProcessing
-		event.Payload = bytes.Clone(event.Payload)
+	inProcessing := make([]Event, len(events))
+	for i := range len(events) {
+		if converted, err := events[i].TransferTo(StateProcessing); err != nil {
+			return nil, err
+		} else {
+			inProcessing[i] = converted
+		}
 	}
 	return inProcessing, nil
 }
 
-const MaxRetry = 5
+func CheckEventGroupIsValid(events []Event) bool {
+	if len(events) == 0 {
+		return true
+	}
 
-// TODO 所以校验组状态合法性的规则也应该写到这里
+	all := func(f func(e Event) bool) bool {
+		for _, event := range events {
+			if !f(event) {
+				return false
+			}
+		}
+		return true
+	}
+
+	distinct := func(f func(e Event) any) bool {
+		set := map[any]struct{}{}
+		for _, event := range events {
+			if _, ok := set[f(event)]; ok {
+				return false
+			}
+			set[f(event)] = struct{}{}
+		}
+		return true
+	}
+
+	once := func(f func(e Event) any, target any) bool {
+		count := 0
+		for _, event := range events {
+			if f(event) == target {
+				count++
+			}
+		}
+		return count == 1
+	}
+
+	if !all(func(e Event) bool { return e.QueueID == events[0].QueueID }) ||
+		!all(func(e Event) bool { return e.GroupName == events[0].GroupName }) ||
+		!all(func(e Event) bool { return e.State == events[0].State }) ||
+		!all(func(e Event) bool { return e.Retry == events[0].Retry }) {
+		return false
+	}
+
+	if !distinct(func(e Event) any { return e.MessageID }) ||
+		!distinct(func(e Event) any { return e.Seq }) {
+		return false
+	}
+
+	if !once(func(e Event) any { return e.End }, true) {
+		return false
+	}
+
+	return true
+}
 
 // ApplyResult 实际上是先根据Result从数据库中读出来这个事件组，然后使用ApplyResult更新再存进去
-// 此函数仅返回更改后的事件组，落库的时候仍需条件更新
-// 不返回error，对事件组状态的校验均收口至从数据库读取时，若组状态异常，在异常表中记录这个组，读取的时候不读取存在于异常表中的组
+// 如果返货了错误，就不尝试更新数据库了
+//
+// 落库的时候不需要条件更新了（理论上不需要了，就算多个携程也影响不到同一个事件组，因为处理的时候会给这个事件组加锁）
+// 之前说的状态回退的问题是 StateSuccess / StateDead 变成 StateFailed，现在执行此函数会直接返回错误，然后就不去更新数据库了
+//
+// 对事件组状态的校验均收口至从数据库读取时，若组状态异常，在异常表中记录这个组，读取的时候不读取存在于异常表中的组
 // 然后定期扫描，把异常表中的提及的组修复，并从异常表中移除
-func ApplyResult(events []Event, success bool) []Event {
+func ApplyResult(events []Event, success bool, maxRetry int) ([]Event, error) {
 	if len(events) == 0 {
-		return nil
+		return nil, nil
 	}
+
+	convertedEventGroup := make([]Event, len(events))
 
 	if success {
-		for _, event := range events {
-			event.State = StateSuccess
+		for i := range len(events) {
+			if converted, err := events[i].TransferTo(StateSuccess); err != nil {
+				return nil, err
+			} else {
+				convertedEventGroup[i] = converted
+			}
 		}
-		return events
+		return convertedEventGroup, nil
 	}
 
-	curRetry := events[0].Retry
-	if curRetry+1 > MaxRetry {
-		for _, event := range events {
-			event.State = StateDead
-		}
-	} else {
-		for _, event := range events {
-			event.Retry += 1
-			event.State = StateFailed
+	for i := range len(events) {
+		if events[i].Retry+1 > maxRetry {
+			if converted, err := events[i].TransferTo(StateDead); err != nil {
+				return nil, err
+			} else {
+				convertedEventGroup[i] = converted
+			}
+		} else {
+			if converted, err := events[i].TransferTo(StateFailed); err != nil {
+				return nil, err
+			} else {
+				converted.Retry += 1
+				convertedEventGroup[i] = converted
+			}
 		}
 	}
-	return events
+
+	return convertedEventGroup, nil
 }
