@@ -2,35 +2,57 @@ package repository
 
 import "github.com/SumengQAQ/light-mq/internal/domain"
 
-func fromEventToDB(event domain.Event) (EventDB, EventStateDB) {
+func fromEventToEventDB(event domain.Event) EventDB {
 	return EventDB{
-			MessageID: event.MessageID,
-			QueueID:   event.QueueID,
-			GroupName: event.GroupName,
-			Seq:       event.Seq,
-			End:       event.End,
-			Payload:   event.Payload,
-		}, EventStateDB{
-			QueueID:   event.QueueID,
-			GroupName: event.GroupName,
-			Amount:    1,
-			State:     event.State,
-			Retry:     event.Retry,
-			End:       event.End,
-			EndSeq:    event.Seq,
-		}
+		MessageID: event.MessageID,
+		QueueID:   event.QueueID,
+		GroupName: event.GroupName,
+		Seq:       event.Seq,
+		End:       event.End,
+		Payload:   event.Payload,
+	}
 }
 
-func fromDBToEvent(eventDB EventDB, eventStateDB EventStateDB) domain.Event {
-	// FACT 这两个必定是同一个消息组的
+func fromEventDBToEvent(eventDB EventDB) domain.Event {
 	return domain.Event{
 		MessageID: eventDB.MessageID,
 		QueueID:   eventDB.QueueID,
 		GroupName: eventDB.GroupName,
 		Seq:       eventDB.Seq,
 		End:       eventDB.End,
+		Payload:   eventDB.Payload,
+	}
+}
+
+func assembleEventGroup(eventDBs []EventDB, eventStateDB EventGroupStateDB) domain.EventGroup {
+	// FACT 肯定是同一组的
+	events := make([]domain.Event, len(eventDBs))
+	for i, eventDB := range eventDBs {
+		events[i] = fromEventDBToEvent(eventDB)
+	}
+	return domain.EventGroup{
+		QueueID:   eventStateDB.QueueID,
+		GroupName: eventStateDB.GroupName,
+		Events:    events,
 		State:     eventStateDB.State,
 		Retry:     eventStateDB.Retry,
-		Payload:   eventDB.Payload,
+		End:       eventStateDB.End,
+		EndSeq:    eventStateDB.EndSeq,
+	}
+}
+
+func deconstructEventGroup(eventGroup domain.EventGroup) ([]EventDB, EventGroupStateDB) {
+	eventDBs := make([]EventDB, len(eventGroup.Events))
+	for i, event := range eventGroup.Events {
+		eventDBs[i] = fromEventToEventDB(event)
+	}
+	return eventDBs, EventGroupStateDB{
+		QueueID:   eventGroup.QueueID,
+		GroupName: eventGroup.GroupName,
+		Amount:    len(eventGroup.Events),
+		State:     eventGroup.State,
+		Retry:     eventGroup.Retry,
+		End:       eventGroup.End,
+		EndSeq:    eventGroup.EndSeq,
 	}
 }

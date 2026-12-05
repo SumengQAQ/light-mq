@@ -11,14 +11,14 @@ type EventDB struct {
 	Payload   []byte
 }
 
-// EventStateDB 中把 State Retry 都提取出来了，所以 domain.CheckEventGroupIsValid 可以省去对这两项的检查
+// EventGroupStateDB 保存组级 State 和 Retry；事件集合读取后由 domain.EventGroup.IsValid 校验组内约束。
 //
 // 此处 Amount == EndSeq 时，意味着全部事件已集齐
 // 首先在插入截止事件的时候，会清理这个事件组中Seq大于截止事件的事件
 // 清理后，若 Amount == EndSeq，意味着中间没有空缺
 //
-// 但是还可能有重复的，不过这种读取之后会被 domain.CheckEventGroupIsValid 检查
-type EventStateDB struct {
+// 但是还可能有重复的，不过这种读取之后会被 domain.EventGroup.IsValid 检查
+type EventGroupStateDB struct {
 	QueueID   domain.QueueID
 	GroupName domain.GroupName
 	Amount    int

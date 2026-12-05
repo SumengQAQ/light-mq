@@ -53,7 +53,7 @@ Terminal ≜ {Success, Dead}
 \*
 \* queue、group、retry 本来可以是外键，但那是多对一，外键还得 join，不如直接拍平。
 \* retry 是组级的重试次数，拍平之后每条都有，同组可能对不上，省掉外键换的。
-Event ≜ [
+Events ≜ [
     u: 1‥MAX_UID,
     queue: QUEUE,
     group: GROUPS,
@@ -63,19 +63,19 @@ Event ≜ [
     end: BOOLEAN
 ]
 
-\* 所有装着事件的地方，元素都必须是合法的 Event
+\* 所有装着事件的地方，元素都必须是合法的 Events
 Constraint ≜
     ∧ ∀ c ∈ CONSUMER:
-        ∧ UNION consumer_queue[c] ⊆ Event
-        ∧ UNION network_buffer[c] ⊆ Event
-        ∧ UNION func_buffer[c] ⊆ Event
+        ∧ UNION consumer_queue[c] ⊆ Events
+        ∧ UNION network_buffer[c] ⊆ Events
+        ∧ UNION func_buffer[c] ⊆ Events
     ∧ ∀ g ∈ GOROUTINES:
-        ∧ UNION before[g] ⊆ Event
-        ∧ UNION after[g] ⊆ Event
+        ∧ UNION before[g] ⊆ Events
+        ∧ UNION after[g] ⊆ Events
     ∧ ∀ q ∈ QUEUE:
-        ∧ file[q] ⊆ Event
-        ∧ table[q] ⊆ Event
-        ∧ return_file[q] ⊆ Event
+        ∧ file[q] ⊆ Events
+        ∧ table[q] ⊆ Events
+        ∧ return_file[q] ⊆ Events
 
 Init ≜
     ∧ consumer_queue = [c ∈ CONSUMER ↦ {}]
