@@ -13,6 +13,7 @@ func fromEventToDB(event domain.Event) (EventDB, EventStateDB) {
 		}, EventStateDB{
 			QueueID:   event.QueueID,
 			GroupName: event.GroupName,
+			Amount:    1,
 			State:     event.State,
 			Retry:     event.Retry,
 			End:       event.End,

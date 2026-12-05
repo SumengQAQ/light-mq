@@ -26,7 +26,7 @@ type Event struct {
 }
 
 func (e Event) IsTerminal() bool {
-	return e.State == StateSuccess || e.State == StateDead
+	return e.State.IsTerminal()
 }
 
 func (e Event) TransferTo(state State) (Event, error) {
@@ -191,14 +191,8 @@ func CheckEventGroupIsValid(events []Event) bool {
 	return true
 }
 
-// ApplyResult 实际上是先根据Result从数据库中读出来这个事件组，然后使用ApplyResult更新再存进去
-// 如果返货了错误，就不尝试更新数据库了
-//
-// 落库的时候不需要条件更新了（理论上不需要了，就算多个携程也影响不到同一个事件组，因为处理的时候会给这个事件组加锁）
-// 之前说的状态回退的问题是 StateSuccess / StateDead 变成 StateFailed，现在执行此函数会直接返回错误，然后就不去更新数据库了
-//
-// 对事件组状态的校验均收口至从数据库读取时，若组状态异常，在异常表中记录这个组，读取的时候不读取存在于异常表中的组
-// 然后定期扫描，把异常表中的提及的组修复，并从异常表中移除
+// ApplyResult 是逐条转换事件的旧实现。当前结果写回由仓储直接更新组状态表，
+// 该函数暂时保留给现有领域模型和测试使用；建立事件组聚合后再决定是否移除或改造。
 func ApplyResult(events []Event, success bool, maxRetry int) ([]Event, error) {
 	if len(events) == 0 {
 		return nil, nil

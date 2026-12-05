@@ -5,7 +5,7 @@ import "context"
 type Repository interface {
 	FindClaimableGroup(ctx context.Context, queueID QueueID) ([]Event, error)
 	AddNewEvent(ctx context.Context, event Event) error
-	UpdateEventGroup(ctx context.Context, result Result) error
+	UpdateEventGroupState(ctx context.Context, result Result) error
 	// NOTE 因为目前理论上不需要条件更新了……所以好像也不需要这些方法了，让领域服务去得到最新状态之后直接更新即可
 	// MarkProcessing(ctx context.Context, queueID QueueID, groupName GroupName) error
 	// ApplyResult(ctx context.Context, result Result) error

@@ -1,7 +1,5 @@
 package domain
 
-import "fmt"
-
 type State string
 
 const (
@@ -11,18 +9,6 @@ const (
 	StateFailed     State = "Failed"
 	StateDead       State = "Dead"
 )
-
-type TransferError struct {
-	From State
-	To   State
-	Err  error
-}
-
-func (t TransferError) Unwrap() error { return t.Err }
-
-func (t TransferError) Error() string {
-	return fmt.Sprintf("transfer error, from: %s, to: %s", t.From, t.To)
-}
 
 // StateTransitionMatrix from: to: bool
 var StateTransitionMatrix = map[State]map[State]bool{
@@ -50,9 +36,13 @@ var StateTransitionMatrix = map[State]map[State]bool{
 	},
 }
 
-func (from State) CanTransferTo(to State) error {
-	if StateTransitionMatrix[from][to] {
+func (s State) IsTerminal() bool {
+	return s == StateSuccess || s == StateDead
+}
+
+func (s State) CanTransferTo(to State) error {
+	if StateTransitionMatrix[s][to] {
 		return nil
 	}
-	return &TransferError{From: from, To: to}
+	return &TransferError{From: s, To: to}
 }
