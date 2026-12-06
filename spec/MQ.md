@@ -143,7 +143,7 @@ after    改成 Processing 之后的
 接收的时候检查一次：
 
 ```tla
-∧ {event.uid: event ∈ event_group} ∩ consumer_cache[consumer] = {}
+∧ {event.uid: event ∈ eventGroup} ∩ consumer_cache[consumer] = {}
 ```
 
 组里每个 uid 都得没在去重表里，才放行。放行之后把这些 uid 写进去。
@@ -385,9 +385,9 @@ WHERE uid = :uid AND state = 'Pending'
 ```tla
 ∃ q ∈ QUEUE: ∃ event ∈ table[q]:
     ∧ event.state = Pending
-    ∧ LET event_group ≜ {x ∈ table[q]: x.group = event.group}
+    ∧ LET eventGroup ≜ {x ∈ table[q]: x.group = event.group}
       IN  table' = [table EXCEPT ![q] =
-              (@ \ event_group) ∪ {[e EXCEPT !.state = Dead]: e ∈ event_group}]
+              (@ \ eventGroup) ∪ {[e EXCEPT !.state = Dead]: e ∈ eventGroup}]
 ```
 
 现实里触发条件是“窗口到了还没收集齐”，规约里没有计时，所以直接允许任意时刻触发。

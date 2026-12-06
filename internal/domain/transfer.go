@@ -44,5 +44,5 @@ func (s State) CanTransferTo(to State) error {
 	if StateTransitionMatrix[s][to] {
 		return nil
 	}
-	return &TransferError{From: s, To: to}
+	return TransferError{From: s, To: to}
 }

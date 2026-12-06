@@ -192,18 +192,18 @@ Read(goroutine) ≜
 \* 要建模传输乱序的话，得先挪进缓冲区，再由另一个动作 ∃ 取进 consumer_queue。
 DistributeToConsumer(goroutine, consumer) ≜
     ∧ before[goroutine] ≠ {}
-    ∧ ∃ event_group ∈ before[goroutine]:
-        LET in_processing ≜ {[event EXCEPT !.state = Processing]: event ∈ event_group}
+    ∧ ∃ eventGroup ∈ before[goroutine]:
+        LET in_processing ≜ {[event EXCEPT !.state = Processing]: event ∈ eventGroup}
         IN  ∧ network_buffer' = [network_buffer EXCEPT ![consumer] = @ ∪ {in_processing}]
-            ∧ before' = [before EXCEPT ![goroutine] = @ \ {event_group}]
+            ∧ before' = [before EXCEPT ![goroutine] = @ \ {eventGroup}]
             ∧ after' = [after EXCEPT ![goroutine] = @ ∪ {in_processing}]
     ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, table, cache, consumer_cache, frozen, func_buffer⟩
 
 FromNetWorkBufferToConsumerQueue(consumer) ≜
     ∧ network_buffer[consumer] ≠ {}
-    ∧ LET event_group ≜ CHOOSE x ∈ network_buffer[consumer]: TRUE
-      IN  ∧ consumer_queue' = [consumer_queue EXCEPT ![consumer] = @ ∪ {event_group}]
-          ∧ network_buffer' = [network_buffer EXCEPT ![consumer] = @ \ {event_group}]
+    ∧ LET eventGroup ≜ CHOOSE x ∈ network_buffer[consumer]: TRUE
+      IN  ∧ consumer_queue' = [consumer_queue EXCEPT ![consumer] = @ ∪ {eventGroup}]
+          ∧ network_buffer' = [network_buffer EXCEPT ![consumer] = @ \ {eventGroup}]
           ∧ UNCHANGED ⟨uid, file, return_file, table, cache, consumer_cache, before, after, frozen, func_buffer⟩ 
 
 \* 把 after 里的组补进数据库。
@@ -233,32 +233,32 @@ UpdateTableWithProcessing(goroutine) ≜
 \* 待改：这里收到就立刻出结果。要建模「处理要花时间」和「多个组并行」，
 \* 得给每组加一个 in_progress 标记，收到置 TRUE，任意时刻置 FALSE 表示处理完。
 ConsumerHandleEvent(consumer) ≜
-    ∃ event_group ∈ consumer_queue[consumer]:
-        ∧ consumer_queue' = [consumer_queue EXCEPT ![consumer] = @ \ {event_group}]
+    ∃ eventGroup ∈ consumer_queue[consumer]:
+        ∧ consumer_queue' = [consumer_queue EXCEPT ![consumer] = @ \ {eventGroup}]
         \* 虽然func_buffer也有一个去重的效果，但是还是看缓存
         \* 而且这块如果处理完突然又来了的话，也挡不住
-        ∧ func_buffer' = [func_buffer EXCEPT ![consumer] = @ ∪ {event_group}]
-        ∧ consumer_cache' = [consumer_cache EXCEPT ![consumer] = @ ∪ {event.u: event ∈ event_group}]
+        ∧ func_buffer' = [func_buffer EXCEPT ![consumer] = @ ∪ {eventGroup}]
+        ∧ consumer_cache' = [consumer_cache EXCEPT ![consumer] = @ ∪ {event.u: event ∈ eventGroup}]
         ∧ UNCHANGED ⟨uid, file, return_file, table, cache, before, after, frozen, network_buffer⟩
 
 HandleComplete(consumer) ≜
-    ∃ event_group ∈ func_buffer[consumer]:
-        ∧ func_buffer' = [func_buffer EXCEPT ![consumer] = @ \ {event_group}]
-        ∧ LET queue ≜ (CHOOSE event ∈ event_group: TRUE).queue
-              retry_now ≜ (CHOOSE event ∈ event_group: TRUE).retry
+    ∃ eventGroup ∈ func_buffer[consumer]:
+        ∧ func_buffer' = [func_buffer EXCEPT ![consumer] = @ \ {eventGroup}]
+        ∧ LET queue ≜ (CHOOSE event ∈ eventGroup: TRUE).queue
+              retry_now ≜ (CHOOSE event ∈ eventGroup: TRUE).retry
           IN  ∃ ok ∈ BOOLEAN:
                   IF ok
                   THEN ∧ return_file' = [return_file EXCEPT ![queue] =
-                        @ ∪ {[event EXCEPT !.state = Success]: event ∈ event_group}]
+                        @ ∪ {[event EXCEPT !.state = Success]: event ∈ eventGroup}]
                        ∧ UNCHANGED consumer_cache
                   ELSE IF retry_now = MAX_RETRY
                   THEN ∧ return_file' = [return_file EXCEPT ![queue] =
-                        @ ∪ {[event EXCEPT !.state = Dead]: event ∈ event_group}]
+                        @ ∪ {[event EXCEPT !.state = Dead]: event ∈ eventGroup}]
                        ∧ UNCHANGED consumer_cache
                   ELSE ∧ return_file' = [return_file EXCEPT ![queue] =
-                        @ ∪ {[event EXCEPT !.state = Failed, !.retry = @ + 1]: event ∈ event_group}]
+                        @ ∪ {[event EXCEPT !.state = Failed, !.retry = @ + 1]: event ∈ eventGroup}]
                        \* 如果是失败了，就把这些uid从自己的去重表中清理掉
-                       ∧ consumer_cache' = [consumer_cache EXCEPT ![consumer] = @ \ {event.u: event ∈ event_group}]
+                       ∧ consumer_cache' = [consumer_cache EXCEPT ![consumer] = @ \ {event.u: event ∈ eventGroup}]
     ∧ UNCHANGED ⟨consumer_queue, uid, file, table, cache, before, after, frozen, network_buffer⟩
 
 \* 网络乱序没建模，但实现里会遇到：
@@ -323,8 +323,8 @@ Timeout ≜
     ∃ q ∈ QUEUE: ∃ event ∈ table[q]:
         \* ConsistentState：同一个组里的事件状态都一样
         ∧ event.state = Pending
-        ∧ LET event_group ≜ {x ∈ table[q]: x.group = event.group}
-          IN  ∧ table' = [table EXCEPT ![q] = (@ \ event_group) ∪ {[e EXCEPT !.state = Dead]: e ∈ event_group}]
+        ∧ LET eventGroup ≜ {x ∈ table[q]: x.group = event.group}
+          IN  ∧ table' = [table EXCEPT ![q] = (@ \ eventGroup) ∪ {[e EXCEPT !.state = Dead]: e ∈ eventGroup}]
               ∧ UNCHANGED ⟨consumer_queue, uid, file, return_file, cache, consumer_cache, before, after, frozen, network_buffer, func_buffer⟩
 
 AllEventInTermainal ≜ 
@@ -368,8 +368,8 @@ FrozenStable ≜
 
 ConsistentState ≜
     ∀ q ∈ QUEUE: ∀ event ∈ table[q]:
-        LET event_group ≜ {x ∈ table[q]: x.group = event.group}
-        IN  Cardinality({x.state: x ∈ event_group}) = 1
+        LET eventGroup ≜ {x ∈ table[q]: x.group = event.group}
+        IN  Cardinality({x.state: x ∈ eventGroup}) = 1
 
 UidOnlyOnce ≜
     ∀ q ∈ QUEUE:

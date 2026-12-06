@@ -126,6 +126,7 @@ func (e EventGroup) IsValid() error {
 	}
 
 	// WARN 因为写入截止事件的时候会做清理，所以这个实际上也不需要了，但是暂时先留着，等到写完插入事件的部分再说
+	// 而且拼凑的时候就保证了不需要检查 ∃ e ∈ EventGroup.Events: e.End = True ⇔ EventGroup.End = True ∧ EventGroup.EndSeq = e.Seq
 	if !once(func(e Event) any { return e.End }, true) {
 		return EventGroupIllegalError{
 			Reason: "duplicate event with end == true",

@@ -14,17 +14,17 @@ type MemoryRepo struct {
 	// NOTE 现在就三个表足够了
 	// eventTable的主键其实就是MessageID，但是这里为了统一就先用PK吧，效果是一样的
 	// MessageID用雪花算法就行了……或者用号段模式也行，但是这块先用自增的来模拟一下
-	eventTable      map[PK]EventDB
-	eventStateTable map[PK]EventGroupStateDB
-	abnormalTable   map[PK]AbnormalDB
+	eventTable           map[PK]EventDB
+	eventGroupStateTable map[PK]EventGroupStateDB
+	abnormalTable        map[PK]AbnormalDB
 
 	eventTableNextPK      PK
 	eventStateTableNextPK PK
 	abnormalTableNextPK   PK
 
-	// eventTableLocked      map[PK]struct{}
+	// NOTE 这个东西目前挺没用的，这个东西如果真的要实现等待的效果的话，也是类似于表锁的效果，不能像真的意义给某些行加锁
+	// 所以在大部分的方法和测试中并没有涉及 eventStateTableLocked 这个属性，因此也不会去验证 DataChangedError 这条路径
 	eventStateTableLocked map[PK]struct{}
-	// abnormalTableLocked   map[PK]struct{}
 }
 
 var _ domain.Repository = (*MemoryRepo)(nil)
@@ -32,7 +32,7 @@ var _ domain.Repository = (*MemoryRepo)(nil)
 func NewMemoryRepo() *MemoryRepo {
 	return &MemoryRepo{
 		eventTable:            make(map[PK]EventDB),
-		eventStateTable:       make(map[PK]EventGroupStateDB),
+		eventGroupStateTable:  make(map[PK]EventGroupStateDB),
 		abnormalTable:         make(map[PK]AbnormalDB),
 		eventTableNextPK:      1,
 		eventStateTableNextPK: 1,
@@ -54,19 +54,18 @@ func NewMemoryRepo() *MemoryRepo {
 func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID domain.QueueID) (domain.EventGroup, error) {
 	var pk PK
 
-	for k, v := range m.eventStateTable {
+	for k, v := range m.eventGroupStateTable {
 		if v.QueueID != queueID {
 			continue
 		}
 		if _, ok := m.eventStateTableLocked[k]; ok {
 			continue
 		}
-		if m.isAbnormal(v.QueueID, v.GroupName) {
+		if m.inAbnormal(v.QueueID, v.GroupName) {
 			continue
 		}
 		// 找到第一个状态为 Pending / Failed，拥有截止消息且 Amount == EndSeq 的消息组
-		// 当然其实也是有 Amount > EndSeq 的情况的，这种情况就是肯定有重复的，上面的情况是可能有重复的
-		// TODO 所以再来一个协程扫描 Amount > EndSeq 的，再直接写入异常表，Amount > EndSeq 的不会被其他协程扫到，不需要担心并发问题
+		// End=true 且 Amount > EndSeq 表示组中存在重复序号，由应用服务通过 GetDefinitelyAnomalousEventGroups 统一记录到异常表。
 		if (v.State == domain.StatePending || v.State == domain.StateFailed) && v.End && v.Amount == v.EndSeq {
 			// WARN 此处并非真实情况，如果是真实情况的话，在上述的多协程下可能需要等锁，不可能直接就申请成功了，此处仅为单协程基础逻辑
 			m.eventStateTableLocked[k] = struct{}{}
@@ -77,13 +76,15 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID domain.Queu
 
 	defer delete(m.eventStateTableLocked, pk)
 
+	// 之前就把 NoEventGroupAvailableError 写了，但是没用上，现在用上了
+	// 虽然没找到事件并不算异常情况，但是还是要和正常找到区分开才行
 	if pk == 0 {
 		// 虽然暂时没有可以被读取的事件组不是异常情况，但是要让上面知道才行，否则一看返回nil还以为可以继续执行呢
-		return domain.EventGroup{}, nil
+		return domain.EventGroup{}, NoEventGroupAvailableError{}
 	}
 
 	// 没人能动别的属性，要变的话也只有 State 了
-	eventStateDB := m.eventStateTable[pk]
+	eventStateDB := m.eventGroupStateTable[pk]
 	if !(eventStateDB.State == domain.StatePending || eventStateDB.State == domain.StateFailed) {
 		return domain.EventGroup{}, DataChangedError{}
 	}
@@ -103,7 +104,9 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID domain.Queu
 	return assembleEventGroup(eventDBs, eventStateDB), nil
 }
 
-func (m *MemoryRepo) isAbnormal(queueID domain.QueueID, groupName domain.GroupName) bool {
+// 将 isAbnormal 更名为 inAbnormal，因为这里只是做了是不是在 Abnormal 表中的判断
+// 也就是说，如果一个异常的事件组还没有进入表中，这个函数应该返回false而非 isAbnormal 的true
+func (m *MemoryRepo) inAbnormal(queueID domain.QueueID, groupName domain.GroupName) bool {
 	for _, abnormal := range m.abnormalTable {
 		if abnormal.QueueID == queueID && abnormal.GroupName == groupName {
 			return true
@@ -112,12 +115,32 @@ func (m *MemoryRepo) isAbnormal(queueID domain.QueueID, groupName domain.GroupNa
 	return false
 }
 
-func (m *MemoryRepo) recordAbnormal(queueID domain.QueueID, groupName domain.GroupName) {
-	if m.isAbnormal(queueID, groupName) {
-		return
+func (m *MemoryRepo) RecordAbnormal(
+	ctx context.Context,
+	queueID domain.QueueID,
+	groupName domain.GroupName,
+) error {
+	if m.inAbnormal(queueID, groupName) {
+		return nil
 	}
 	m.abnormalTable[m.abnormalTableNextPK] = AbnormalDB{QueueID: queueID, GroupName: groupName}
 	m.abnormalTableNextPK++
+	return nil
+}
+
+// RecordAbnormalWithBatch 真实数据库不依赖 RecordAbnormal，此处仅为简化
+func (m *MemoryRepo) RecordAbnormalWithBatch(
+	ctx context.Context,
+	queueIDs []domain.QueueID,
+	groupNames []domain.GroupName,
+) error {
+	// FACT len(queueIDs) == len(groupNames)
+	for i := range len(queueIDs) {
+		if err := m.RecordAbnormal(ctx, queueIDs[i], groupNames[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // WARN 内存版本的很难表示锁，干脆先不写锁了，反正又不能起到等待的效果……
@@ -135,7 +158,7 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) error 
 
 	var originalState *EventGroupStateDB
 	originalPK := PK(0)
-	for pk, x := range m.eventStateTable {
+	for pk, x := range m.eventGroupStateTable {
 		if x.QueueID == event.QueueID && x.GroupName == event.GroupName {
 			originalState = new(x)
 			originalPK = pk
@@ -160,9 +183,9 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) error 
 			m.eventTable[m.eventTableNextPK] = fromEventToEventDB(event)
 			m.eventTableNextPK++
 
-			tmp := m.eventStateTable[originalPK]
+			tmp := m.eventGroupStateTable[originalPK]
 			tmp.Amount += 1
-			m.eventStateTable[originalPK] = tmp
+			m.eventGroupStateTable[originalPK] = tmp
 
 			return nil
 		}
@@ -170,7 +193,7 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) error 
 		m.eventTable[m.eventTableNextPK] = fromEventToEventDB(event)
 		m.eventTableNextPK++
 
-		tmp := m.eventStateTable[originalPK]
+		tmp := m.eventGroupStateTable[originalPK]
 		tmp.Amount += 1
 
 		if event.End == true {
@@ -192,7 +215,7 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) error 
 			tmp.Amount -= len(pks)
 		}
 
-		m.eventStateTable[originalPK] = tmp
+		m.eventGroupStateTable[originalPK] = tmp
 
 		return nil
 	}
@@ -202,12 +225,12 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) error 
 
 	var endSeq int
 	if event.End == true {
-		endSeq = 1
+		endSeq = event.Seq
 	} else {
 		endSeq = 0
 	}
 
-	m.eventStateTable[m.eventStateTableNextPK] = EventGroupStateDB{
+	m.eventGroupStateTable[m.eventStateTableNextPK] = EventGroupStateDB{
 		QueueID:   event.QueueID,
 		GroupName: event.GroupName,
 		Amount:    1,
@@ -224,7 +247,7 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) error 
 func (m *MemoryRepo) UpdateEventGroupState(ctx context.Context, eventGroup domain.EventGroup) error {
 	// FACT 能走到这里的都经过 domain.EventGroup.ApplyResult 了，而且是拿着锁的，所以理论上没问题，这个 error 对应的只是 ctx
 	originalPK := PK(0)
-	for pk, x := range m.eventStateTable {
+	for pk, x := range m.eventGroupStateTable {
 		if x.QueueID == eventGroup.QueueID && x.GroupName == eventGroup.GroupName {
 			originalPK = pk
 		}
@@ -235,16 +258,15 @@ func (m *MemoryRepo) UpdateEventGroupState(ctx context.Context, eventGroup domai
 		}
 	}
 	_, eventGroupStateDB := deconstructEventGroup(eventGroup)
-	m.eventStateTable[originalPK] = eventGroupStateDB
+	m.eventGroupStateTable[originalPK] = eventGroupStateDB
 	return nil
 }
 
 func (m *MemoryRepo) GetEventGroup(ctx context.Context, queueID domain.QueueID, groupName domain.GroupName) (domain.EventGroup, error) {
 	var eventGroupStateDB *EventGroupStateDB
-	for _, state := range m.eventStateTable {
+	for _, state := range m.eventGroupStateTable {
 		if state.QueueID == queueID && state.GroupName == groupName {
-			stateCopy := state
-			eventGroupStateDB = &stateCopy
+			eventGroupStateDB = new(state)
 			break
 		}
 	}
@@ -262,4 +284,20 @@ func (m *MemoryRepo) GetEventGroup(ctx context.Context, queueID domain.QueueID, 
 	}
 	sort.Slice(eventDBs, func(i, j int) bool { return eventDBs[i].Seq < eventDBs[j].Seq })
 	return assembleEventGroup(eventDBs, *eventGroupStateDB), nil
+}
+
+// GetDefinitelyAnomalousEventGroups 找到 End=true 且 Amount > EndSeq 的全部事件组。
+// NOTE 这里借助了 GetEventGroup，实际上是直接JOIN即可，无需借助 GetEventGroup 方法
+func (m *MemoryRepo) GetDefinitelyAnomalousEventGroups(ctx context.Context) ([]domain.EventGroup, error) {
+	var abnormalEventGroups []domain.EventGroup
+	for _, eventStateDB := range m.eventGroupStateTable {
+		if eventStateDB.End && eventStateDB.Amount > eventStateDB.EndSeq {
+			if eventGroup, err := m.GetEventGroup(ctx, eventStateDB.QueueID, eventStateDB.GroupName); err != nil {
+				return nil, err
+			} else {
+				abnormalEventGroups = append(abnormalEventGroups, eventGroup)
+			}
+		}
+	}
+	return abnormalEventGroups, nil
 }
