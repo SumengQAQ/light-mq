@@ -21,6 +21,8 @@ stateDiagram-v2
     [*] --> Pending: 入队并落库
     Pending --> Processing: 第一次分发
     Failed --> Processing: 失败重试
+    Failed --> Success: 延迟的成功结果到达
+    Failed --> Dead: 本次失败将超过最大重试次数
     Processing --> Success: 消费成功
     Processing --> Failed: 消费失败
     Processing --> Dead: 超时或重试达到上限
@@ -28,7 +30,7 @@ stateDiagram-v2
     Dead --> [*]
 ```
 
-`Success` 和 `Dead` 是终态；`Failed` 可以重新进入 `Processing`。返回结果写回数据库时使用条件更新，迟到的失败结果不能把已经成功或进入死信的事件改回去。
+`Success` 和 `Dead` 都是不可回退的终态；`Failed` 可以重新进入 `Processing`，也可以根据返回结果迁移到 `Success` 或 `Dead`。例如消费者处理超时后，状态已经从 `Processing` 改为 `Failed`，但原处理流程仍可能稍后返回成功；此时 `EventGroup.ApplyResult` 允许 `Failed → Success`，成功优先于尚未终结的失败状态。若这次失败会使 `Retry + 1 > maxRetry`，`ApplyResult` 就将 `Failed` 转为 `Dead`；一旦进入 `Dead`，后续成功也不能覆盖它。`Result` 只携带队列、组名和成功/失败标记，`retry` 由聚合根据当前状态计算，不通过比较结果携带的重试次数做条件更新。
 
 ### 领取和分发使用数据库临界区
 
@@ -52,7 +54,7 @@ stateDiagram-v2
 
 ### WAL 和批量落库
 
-入队和消费结果先写入 WAL，再由后台批量写入数据库，以减少高并发下的小事务数量。批量写入不是正确性的唯一保障；状态条件、重试次数和终态保护仍然必须由数据库更新条件负责。
+入队和消费结果先写入 WAL，再由后台批量写入数据库，以减少高并发下的小事务数量。处理结果由 `EventGroup.ApplyResult` 根据读出的组状态和重试次数计算，仓储再把组级状态写回 `event_state`；设计上由数据库事务和组状态行锁串行化读取与写回，`retry` 不作为结果更新的条件。当前 Go 仓储仍是内存版本，MySQL 事务实现尚未完成。
 
 ## 架构概览
 
@@ -67,7 +69,7 @@ flowchart LR
     NB -->|网络到达| CQ["consumer_queue[c]"]
     CQ -->|消费者入口去重| FB["func_buffer[c]<br/>正在处理"]
     FB -->|处理结果| RF["return_file[q]<br/>返回 WAL"]
-    RF -->|条件更新并批量落库| T
+    RF -->|ApplyResult 后批量写回 event_state| T
 
     T -->|Pending 超时| D["Dead"]
     T -->|Processing 超时| X["Failed 或 Dead"]
@@ -121,15 +123,17 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 .
 ├── README.md
 ├── docs/
-│   └── adr/
-│       ├── 0001-unique-uid-before-persist.md
-│       ├── 0002-replace-before-after-with-in-reading.md
-│       └── 0003-sticky-consumer-for-group-retry.md
+│   ├── adr/                 架构决策记录 ADR-0001 至 ADR-0007
+│   ├── 时序图.md             当前消息处理时序
+│   └── 设计决策与待确认事项.md
+├── internal/
+│   ├── config/              运行配置
+│   ├── domain/              Event、EventGroup 与领域状态机
+│   └── infra/repository/    内存仓储及持久化映射
 └── spec/
-    ├── MQ.tla          旧版规约
-    ├── MQ.md           旧版规约说明
-    ├── MQv2.tla        当前规约方向
-    ├── common.cfg      小规模完整检查配置
-    ├── simulation.cfg  3 uid、2 retry 仿真配置
-    └── check_result2.txt
+    ├── MQv2.tla             当前规约
+    ├── MQ.tla、MQ.md         旧版规约及说明
+    ├── common.cfg            小规模完整检查配置
+    ├── simulation.cfg        仿真配置
+    └── check_result*.txt     规约检查记录
 ```
