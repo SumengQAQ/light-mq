@@ -28,7 +28,7 @@ var StateTransitionMatrix = map[State]map[State]bool{
 	// 无需额外条件，已保证Retry是单增的
 	StateFailed: {
 		StatePending: false, StateProcessing: true,
-		StateSuccess: false, StateFailed: true, StateDead: false,
+		StateSuccess: true, StateFailed: true, StateDead: false,
 	},
 	StateDead: {
 		StatePending: false, StateProcessing: false,
