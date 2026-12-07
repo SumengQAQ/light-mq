@@ -27,6 +27,13 @@ func TestIsTerminal(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "异常是终态",
+			eventGroup: EventGroup{
+				State: StateSuccess,
+			},
+			want: true,
+		},
+		{
 			name: "代收集不是终态",
 			eventGroup: EventGroup{
 				State: StatePending,
@@ -182,57 +189,6 @@ func TestMarkProcessing(t *testing.T) {
 
 			if got.State != StateProcessing {
 				t.Fatalf("MarkProcessing() got = %v, want %v", got.State, StateProcessing)
-			}
-		})
-	}
-}
-
-func TestIsValid(t *testing.T) {
-	tests := []struct {
-		name       string
-		eventGroup EventGroup
-		err        error
-	}{
-		{
-			name: "正常",
-			eventGroup: EventGroup{
-				Events: []Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: false},
-					{MessageID: "3", Seq: 3, End: true},
-				},
-			},
-			err: nil,
-		},
-		{
-			name: "有重复的Seq",
-			eventGroup: EventGroup{
-				Events: []Event{
-					{MessageID: "1", QueueID: 1, GroupName: "1", Seq: 3, End: false},
-					{MessageID: "2", QueueID: 1, GroupName: "1", Seq: 2, End: false},
-					{MessageID: "1", QueueID: 1, GroupName: "1", Seq: 3, End: true},
-				},
-			},
-			err: EventGroupIllegalError{},
-		},
-		{
-			name: "有重复的End == true",
-			eventGroup: EventGroup{
-				Events: []Event{
-					{MessageID: "1", QueueID: 1, GroupName: "1", Seq: 1, End: true},
-					{MessageID: "2", QueueID: 1, GroupName: "1", Seq: 2, End: false},
-					{MessageID: "3", QueueID: 1, GroupName: "1", Seq: 3, End: true},
-				},
-			},
-			err: EventGroupIllegalError{},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.eventGroup.IsValid()
-			if reflect.TypeOf(got) != reflect.TypeOf(tt.err) {
-				t.Fatalf("期望类型 %T, 实际类型 %T", tt.err, got)
 			}
 		})
 	}

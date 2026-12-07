@@ -26,13 +26,3 @@ func (n NoEventsInGroupError) Error() string {
 	return fmt.Sprintf("Table: event, UK: %v (%s)", n.UK, n.Unwrap().Error())
 }
 
-type EventGroupIllegalError struct {
-	Reason string
-	UK     string
-}
-
-func (n EventGroupIllegalError) Unwrap() error { return Error }
-
-func (n EventGroupIllegalError) Error() string {
-	return fmt.Sprintf("Reason: %s, UK: %v (%s)", n.Reason, n.UK, n.Unwrap().Error())
-}

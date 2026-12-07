@@ -85,58 +85,6 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 	}
 }
 
-func (e EventGroup) IsValid() error {
-	// FACT 读取到事件组之后先干这个，如果返回 false，就移入异常表（由应用服务编排）
-	// ASSUME 因为读取的前提就和事件组里面有多少个事件有关，且至少有一个事件，所以没有事件要抛出异常
-	if len(e.Events) == 0 {
-		return NoEventsInGroupError{
-			UK: fmt.Sprintf("queue_id: %d, group_name: %s", e.QueueID, e.GroupName),
-		}
-	}
-
-	distinct := func(f func(e Event) any) bool {
-		set := map[any]struct{}{}
-		for _, event := range e.Events {
-			if _, ok := set[f(event)]; ok {
-				return false
-			}
-			set[f(event)] = struct{}{}
-		}
-		return true
-	}
-
-	once := func(f func(e Event) any, target any) bool {
-		seen := false
-		for _, event := range e.Events {
-			if f(event) == target {
-				if seen {
-					return false
-				}
-				seen = true
-			}
-		}
-		return seen
-	}
-
-	if !distinct(func(e Event) any { return e.Seq }) {
-		return EventGroupIllegalError{
-			Reason: "seq conflict",
-			UK:     fmt.Sprintf("queue_id: %d, group_name: %s", e.QueueID, e.GroupName),
-		}
-	}
-
-	// WARN 因为写入截止事件的时候会做清理，所以这个实际上也不需要了，但是暂时先留着，等到写完插入事件的部分再说
-	// 而且拼凑的时候就保证了不需要检查 ∃ e ∈ EventGroup.Events: e.End = True ⇔ EventGroup.End = True ∧ EventGroup.EndSeq = e.Seq
-	if !once(func(e Event) any { return e.End }, true) {
-		return EventGroupIllegalError{
-			Reason: "duplicate event with end == true",
-			UK:     fmt.Sprintf("queue_id: %d, group_name: %s", e.QueueID, e.GroupName),
-		}
-	}
-
-	return nil
-}
-
 // SubscriptionRule 初始化时向中间件注册各个消费者的
 type SubscriptionRule map[QueueID][]*regexp.Regexp
 

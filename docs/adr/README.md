@@ -4,15 +4,16 @@
 
 ## ADR 看板
 
-| 编号 | 决策主题 | 状态 | 当前实现 / 规约情况 |
-| --- | --- | --- | --- |
-| [ADR-0001](./0001-unique-uid-before-persist.md) | 落库前按 uid 收敛返回结果 | 已接受 | 规约使用 `PickOne` 表达 uid 唯一；实现侧依赖唯一键和更新语义 |
-| [ADR-0002](./0002-replace-before-after-with-in-reading.md) | 用 `in_reading` 合并 `before` 与 `after` | 已接受 | 当前 v2 规约使用 `in_reading` 表达领取临界区 |
-| [ADR-0003](./0003-sticky-consumer-for-group-retry.md) | 事件组重试时固定逻辑消费者归属 | 已接受 | 当前 v2 规约以初始化时固定的 `dispatch` 映射表达；Go 持久化方式尚未实现 |
+| 编号                                                            | 决策主题                                 | 状态   | 当前实现 / 规约情况                                                          |
+| --------------------------------------------------------------- | ---------------------------------------- | ------ | ---------------------------------------------------------------------------- |
+| [ADR-0001](./0001-unique-uid-before-persist.md)                 | 落库前按 uid 收敛返回结果                | 已接受 | 规约使用 `PickOne` 表达 uid 唯一；实现侧依赖唯一键和更新语义                 |
+| [ADR-0002](./0002-replace-before-after-with-in-reading.md)      | 用 `in_reading` 合并 `before` 与 `after` | 已接受 | 当前 v2 规约使用 `in_reading` 表达领取临界区                                 |
+| [ADR-0003](./0003-sticky-consumer-for-group-retry.md)           | 事件组重试时固定逻辑消费者归属           | 已接受 | 当前 v2 规约以初始化时固定的 `dispatch` 映射表达；Go 持久化方式尚未实现      |
 | [ADR-0004](./0004-discard-events-after-end-sequence.md) | 首个结束序号确定后清理已有超界事件 | 已接受 | 内存仓储已实现；真实数据库入库和清理流程尚未实现，规约未建模 |
 | [ADR-0005](./0005-first-end-event-defines-group-boundary.md) | 同组只接受首个 `end=true` 事件 | 实施中 | 内存仓储已实现拒绝后续结束事件及超界清理；真实数据库组级事务互斥待实现 |
-| [ADR-0006](./0006-lock-group-state-when-selecting-candidate.md) | 多协程领取时在候选查询中锁定组状态 | 提议中 | 当前仅有单协程内存仓储草稿；多协程 MySQL 查询、X 锁与 `SKIP LOCKED` 尚未实现 |
-| [ADR-0007](./0007-move-group-state-update-to-repository.md) | 以事件组聚合承载组级状态 | 已接受 | `EventGroup` 聚合和对应测试已建立；MySQL 仓储和事务并发验证待完成 |
+| [ADR-0006](./0006-lock-group-state-when-selecting-candidate.md) | 多协程领取时在候选查询中锁定组状态       | 提议中 | 当前仅有单协程内存仓储草稿；多协程 MySQL 查询、X 锁与 `SKIP LOCKED` 尚未实现 |
+| [ADR-0007](./0007-move-group-state-update-to-repository.md) | 以事件组聚合承载组级状态 | 已接受，部分被 ADR-0008 修正 | `EventGroup` 聚合和对应测试已建立；`IsValid` 已由 ADR-0008 删除；MySQL 仓储和事务并发验证待完成 |
+| [ADR-0008](./0008-drop-abnormal-group-table.md) | 删除异常事件组表，改用唯一索引 | 已接受 | 异常表、三个仓储方法、`IsValid` 和 `EventGroupIllegalError` 已移除；`(queue_id, group_name, seq)` 唯一索引待 MySQL 实现时建立 |
 
 ## 按状态查看
 
@@ -22,7 +23,8 @@
 - **ADR-0002**：用 `in_reading` 表达组级领取临界区，移除 `before`、`after` 两个多余中间阶段。
 - **ADR-0003**：消费者归属在初始化时固定，失败重试仍回到同一个逻辑消费者；中间件不负责跨逻辑消费者自动转移。
 - **ADR-0004**：首个结束序号确定后，清理此前已落库且 `seq` 超出该边界的普通事件；内存仓储已实现，MySQL 入库和清理流程仍待实现。
-- **ADR-0007**：由 `EventGroup` 聚合统一持有组级状态和重试次数，仓储负责在事件表与组状态表之间映射；聚合与内存仓储测试已补充，MySQL 持久化仍待完成。
+- **ADR-0007**：由 `EventGroup` 聚合统一持有组级状态和重试次数，仓储负责在事件表与组状态表之间映射；聚合与内存仓储测试已补充，MySQL 持久化仍待完成。其中的 `IsValid` 和异常表相关仓储方法已由 ADR-0008 删除。
+- **ADR-0008**：删除异常事件组表，四种写入拒绝统一为“拒绝并返回错误”，组内 `seq` 唯一性交给 `(queue_id, group_name, seq)` 唯一索引保证；`IsValid` 随之删除。同时删去 ADR-0007 中的 `IsValid` 与异常表仓储方法。
 
 ### 实施中
 
