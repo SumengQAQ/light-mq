@@ -127,6 +127,10 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) (err e
 
 	if originalState != nil {
 		if originalState.End == true {
+			// DuplicateEndEventError 与 EventSeqOverflowError 的范围有重合的地方
+			// 但是认为 DuplicateEndEventError 更强
+			// 考虑过使用 error.Join，但是这样的话函数可能会返回单个异常（UniqueKeyConflictError）也可能会返回多个异常，会增加调用的难度
+
 			if event.End == true {
 				return DuplicateEndEventError{
 					UK: fmt.Sprintf("queue_id: %d, group_name: %s", originalState.QueueID, originalState.GroupName),
