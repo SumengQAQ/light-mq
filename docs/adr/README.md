@@ -14,7 +14,7 @@
 | [ADR-0006](./0006-lock-group-state-when-selecting-candidate.md) | 多协程领取时在候选查询中锁定组状态       | 提议中 | 当前仅有单协程内存仓储草稿；多协程 MySQL 查询、X 锁与 `SKIP LOCKED` 尚未实现 |
 | [ADR-0007](./0007-move-group-state-update-to-repository.md) | 以事件组聚合承载组级状态 | 已接受，部分被 ADR-0008 修正 | `EventGroup` 聚合和对应测试已建立；`IsValid` 已由 ADR-0008 删除；MySQL 仓储和事务并发验证待完成 |
 | [ADR-0008](./0008-drop-abnormal-group-table.md) | 删除异常事件组表，改用唯一索引 | 已接受 | 异常表、三个仓储方法、`IsValid` 和 `EventGroupIllegalError` 已移除；`(queue_id, group_name, seq)` 唯一索引待 MySQL 实现时建立 |
-| [ADR-0009](./0009-classify-retryable-errors.md) | 显式区分可重试与不可重试错误 | 已接受 | 仓储错误已实现 `Retryable()` 分类；错误链统一判断和路由层重试接入待完成 |
+| [ADR-0009](./0009-classify-retryable-errors.md) | 由应用服务层定义重试语义 | 实施中 | 应用服务层接口已建立；具体错误构造及路由层接入待完成 |
 
 ## 按状态查看
 
@@ -26,11 +26,11 @@
 - **ADR-0004**：首个结束序号确定后，清理此前已落库且 `seq` 超出该边界的普通事件；内存仓储已实现，MySQL 入库和清理流程仍待实现。
 - **ADR-0007**：由 `EventGroup` 聚合统一持有组级状态和重试次数，仓储负责在事件表与组状态表之间映射；聚合与内存仓储测试已补充，MySQL 持久化仍待完成。其中的 `IsValid` 和异常表相关仓储方法已由 ADR-0008 删除。
 - **ADR-0008**：删除异常事件组表，四种写入拒绝统一为“拒绝并返回错误”，组内 `seq` 唯一性交给 `(queue_id, group_name, seq)` 唯一索引保证；`IsValid` 随之删除。同时删去 ADR-0007 中的 `IsValid` 与异常表仓储方法。
-- **ADR-0009**：由错误类型显式提供是否可重试的语义；组合错误中不可重试原因优先，实际重试时机和调度仍由路由层负责。
 
 ### 实施中
 
 - **ADR-0005**：内存仓储已实现顺序写入规则；数据库事务和并发互斥仍在实现中。
+- **ADR-0009**：重试语义由应用服务层错误承载；逐个领域或基础设施错误实现 `Retryable()`、再合并错误链结论的方案已撤回。
 
 ### 提议中，等待确认
 

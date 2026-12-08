@@ -5,6 +5,7 @@ import (
 	"fmt"
 )
 
+// Error 没有对业务的解释权，业务解释权只能是应用服务层异常
 var Error = errors.New("repository error")
 
 type UniqueKeyConflictError struct {
@@ -18,10 +19,6 @@ func (e UniqueKeyConflictError) Error() string {
 
 func (e UniqueKeyConflictError) Unwrap() error {
 	return Error
-}
-
-func (e UniqueKeyConflictError) Retryable() bool {
-	return false
 }
 
 type EventSeqOverflowError struct {
@@ -41,10 +38,6 @@ func (e EventSeqOverflowError) Unwrap() error {
 	return Error
 }
 
-func (e EventSeqOverflowError) Retryable() bool {
-	return false
-}
-
 type DuplicateEndEventError struct {
 	UK string
 }
@@ -55,10 +48,6 @@ func (e DuplicateEndEventError) Error() string {
 
 func (e DuplicateEndEventError) Unwrap() error {
 	return Error
-}
-
-func (e DuplicateEndEventError) Retryable() bool {
-	return false
 }
 
 type EventStateNotFoundError struct {
@@ -73,10 +62,6 @@ func (e EventStateNotFoundError) Unwrap() error {
 	return Error
 }
 
-func (e EventStateNotFoundError) Retryable() bool {
-	return false
-}
-
 type DataChangedError struct{}
 
 func (e DataChangedError) Error() string {
@@ -87,10 +72,6 @@ func (e DataChangedError) Unwrap() error {
 	return Error
 }
 
-func (e DataChangedError) Retryable() bool {
-	return true
-}
-
 type NoEventGroupAvailableError struct{}
 
 func (e NoEventGroupAvailableError) Error() string {
@@ -99,8 +80,4 @@ func (e NoEventGroupAvailableError) Error() string {
 
 func (e NoEventGroupAvailableError) Unwrap() error {
 	return Error
-}
-
-func (e NoEventGroupAvailableError) Retryable() bool {
-	return true
 }
