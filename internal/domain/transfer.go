@@ -13,7 +13,7 @@ const (
 // StateTransitionMatrix from: to: bool
 var StateTransitionMatrix = map[State]map[State]bool{
 	StatePending: {StatePending: false, StateProcessing: true,
-		StateSuccess: false, StateFailed: false, StateDead: false,
+		StateSuccess: false, StateFailed: false, StateDead: true,
 	},
 	StateProcessing: {
 		StatePending: false, StateProcessing: false,

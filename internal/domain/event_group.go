@@ -5,19 +5,23 @@ import (
 	"regexp"
 )
 
+type EventGroupIdentifier struct {
+	QueueID   QueueID
+	GroupName GroupName
+}
+
 // EventGroup 作为 Event 的聚合根
 // 写入的时候直接写单个 Event，读整个组的时候才读 EventGroup
 // 所以读到的 End 总是为 true
 // 因为直到截止消息到达之前也没啥需要保护的不变量（除非是Pending超时才走聚合根），只要保证不绕过聚合根直接删除之类的就行了
 // 而且如果每次写都需要加载全部，也太浪费了而且没必要
 type EventGroup struct {
-	QueueID   QueueID
-	GroupName GroupName
-	Events    []Event
-	State     State
-	Retry     int
-	End       bool
-	EndSeq    int
+	EventGroupIdentifier
+	Events []Event
+	State  State
+	Retry  int
+	End    bool
+	EndSeq int
 }
 
 func (e EventGroup) IsTerminal() bool {
@@ -102,4 +106,29 @@ func (e EventGroup) CanClaim(rule SubscriptionRule) bool {
 		}
 		return false
 	}
+}
+
+func (e EventGroup) TimeoutBecauseUnreachedEvent() (EventGroup, error) {
+	// 防止把 StatePending 以外的荒唐变成 Dead
+
+	if e.State != StatePending {
+		return EventGroup{}, TimeoutConditionMismatchError{
+			EventGroupIdentifier: e.EventGroupIdentifier,
+			Err: TransferError{
+				From: e.State,
+				To:   StateDead,
+			},
+		}
+	}
+
+	converted, _ := e.transferTo(StateDead)
+
+	// 防止把刚集齐的事件组变成 Dead
+	if len(converted.Events) == converted.EndSeq {
+		return EventGroup{}, TimeoutConditionMismatchError{
+			EventGroupIdentifier: e.EventGroupIdentifier,
+		}
+	}
+
+	return converted, nil
 }

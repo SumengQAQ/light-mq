@@ -74,28 +74,51 @@ func TestCanClaim(t *testing.T) {
 		want       bool
 	}{
 		{
-			name:       "没有事件，直接失败",
-			eventGroup: EventGroup{QueueID: 1, GroupName: "test_123"},
-			rule:       SubscriptionRule{1: {r}},
-			want:       false,
+			name: "没有事件，直接失败",
+			eventGroup: EventGroup{
+				EventGroupIdentifier: EventGroupIdentifier{
+					QueueID:   1,
+					GroupName: "test_123",
+				},
+			},
+			rule: SubscriptionRule{1: {r}},
+			want: false,
 		},
 		{
-			name:       "此队列有匹配规则，期望匹配成功",
-			eventGroup: EventGroup{QueueID: 1, Events: []Event{{}}, GroupName: "test_123"},
-			rule:       SubscriptionRule{1: {r}},
-			want:       true,
+			name: "此队列有匹配规则，期望匹配成功",
+			eventGroup: EventGroup{
+				EventGroupIdentifier: EventGroupIdentifier{
+					QueueID:   1,
+					GroupName: "test_123",
+				},
+				Events: []Event{{}},
+			},
+			rule: SubscriptionRule{1: {r}},
+			want: true,
 		},
 		{
-			name:       "此队列有匹配规则，期望匹配失败",
-			eventGroup: EventGroup{QueueID: 1, Events: []Event{{}}, GroupName: "example_123"},
-			rule:       SubscriptionRule{1: {r}},
-			want:       false,
+			name: "此队列有匹配规则，期望匹配失败",
+			eventGroup: EventGroup{
+				EventGroupIdentifier: EventGroupIdentifier{
+					QueueID:   1,
+					GroupName: "example_123",
+				},
+				Events: []Event{{}},
+			},
+			rule: SubscriptionRule{1: {r}},
+			want: false,
 		},
 		{
-			name:       "此队列无匹配规则，期望匹配失败",
-			eventGroup: EventGroup{QueueID: 1, Events: []Event{{}}, GroupName: "test_123"},
-			rule:       SubscriptionRule{0: {r}},
-			want:       false,
+			name: "此队列无匹配规则，期望匹配失败",
+			eventGroup: EventGroup{
+				EventGroupIdentifier: EventGroupIdentifier{
+					QueueID:   1,
+					GroupName: "test_123",
+				},
+				Events: []Event{{}},
+			},
+			rule: SubscriptionRule{0: {r}},
+			want: false,
 		},
 	}
 

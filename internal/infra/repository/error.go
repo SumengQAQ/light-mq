@@ -3,6 +3,8 @@ package repository
 import (
 	"errors"
 	"fmt"
+
+	"github.com/SumengQAQ/light-mq/internal/domain"
 )
 
 // Error 没有对业务的解释权，业务解释权只能是应用服务层异常
@@ -22,15 +24,15 @@ func (e UniqueKeyConflictError) Unwrap() error {
 }
 
 type EventSeqOverflowError struct {
-	UK     string
-	EndSeq int
-	NewSeq int
+	EventGroupIdentifier domain.EventGroupIdentifier
+	EndSeq               int
+	NewSeq               int
 }
 
 func (e EventSeqOverflowError) Error() string {
 	return fmt.Sprintf(
-		"Table: event and event_state, UK: %v, EndSeq: %d, NewSeq: %d (%s)",
-		e.UK, e.EndSeq, e.NewSeq, e.Unwrap().Error(),
+		"Table: event and event_state, EventGroupIdentifier: %v, EndSeq: %d, NewSeq: %d (%s)",
+		e.EventGroupIdentifier, e.EndSeq, e.NewSeq, e.Unwrap().Error(),
 	)
 }
 
@@ -39,11 +41,11 @@ func (e EventSeqOverflowError) Unwrap() error {
 }
 
 type DuplicateEndEventError struct {
-	UK string
+	EventGroupIdentifier domain.EventGroupIdentifier
 }
 
 func (e DuplicateEndEventError) Error() string {
-	return fmt.Sprintf("Table: event and event_state, UK: %v (%s)", e.UK, e.Unwrap().Error())
+	return fmt.Sprintf("Table: event and event_state, EventGroupIdentifier: %v (%s)", e.EventGroupIdentifier, e.Unwrap().Error())
 }
 
 func (e DuplicateEndEventError) Unwrap() error {
@@ -51,11 +53,11 @@ func (e DuplicateEndEventError) Unwrap() error {
 }
 
 type EventStateNotFoundError struct {
-	UK string
+	EventGroupIdentifier domain.EventGroupIdentifier
 }
 
 func (e EventStateNotFoundError) Error() string {
-	return fmt.Sprintf("Table: event_state, UK: %v (%s)", e.UK, e.Unwrap().Error())
+	return fmt.Sprintf("Table: event_state, EventGroupIdentifier: %v (%s)", e.EventGroupIdentifier, e.Unwrap().Error())
 }
 
 func (e EventStateNotFoundError) Unwrap() error {
