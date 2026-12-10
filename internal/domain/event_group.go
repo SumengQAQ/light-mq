@@ -56,6 +56,20 @@ func (e EventGroup) MarkProcessing() (EventGroup, error) {
 	}
 }
 
+func (e EventGroup) MarkDead() (EventGroup, error) {
+	if len(e.Events) == 0 {
+		return EventGroup{}, NoEventsInGroupError{
+			UK: fmt.Sprintf("queue_id: %d, group_name: %s", e.QueueID, e.GroupName),
+		}
+	}
+
+	if converted, err := e.transferTo(StateDead); err != nil {
+		return EventGroup{}, err
+	} else {
+		return converted, nil
+	}
+}
+
 func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) {
 	// FACT 在处理返回结果时调用
 	// ASSUME 需要组内有事件才有意义，且理论上不会没有事件
@@ -110,7 +124,6 @@ func (e EventGroup) CanClaim(rule SubscriptionRule) bool {
 
 func (e EventGroup) TimeoutBecauseUnreachedEvent() (EventGroup, error) {
 	// 防止把 StatePending 以外的荒唐变成 Dead
-
 	if e.State != StatePending {
 		return EventGroup{}, TimeoutConditionMismatchError{
 			EventGroupIdentifier: e.EventGroupIdentifier,
@@ -124,7 +137,7 @@ func (e EventGroup) TimeoutBecauseUnreachedEvent() (EventGroup, error) {
 	converted, _ := e.transferTo(StateDead)
 
 	// 防止把刚集齐的事件组变成 Dead
-	if len(converted.Events) == converted.EndSeq {
+	if e.End && len(converted.Events) == converted.EndSeq {
 		return EventGroup{}, TimeoutConditionMismatchError{
 			EventGroupIdentifier: e.EventGroupIdentifier,
 		}

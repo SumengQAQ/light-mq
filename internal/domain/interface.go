@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type Repository interface {
 	// FindClaimableGroup 返回符合组状态表领取条件的事件组。
@@ -15,5 +18,12 @@ type Repository interface {
 
 	// TODO 其实还有超时后失败一次，以及各种批处理的变体……
 
-	GetEventGroupsWhichTimeout(ctx context.Context) ([]EventGroup, error)
+	EnableEventTimer(
+		ctx context.Context,
+		eventGroupIdentifier EventGroupIdentifier,
+		leSeq int,
+		timeout time.Duration,
+	) error
+	GetEventGroupsWhichUnreachedTimeout(ctx context.Context) ([]EventGroup, error)
+	GetEventGroupsWhichPendingTimeout(ctx context.Context, now time.Time, timeout time.Duration) ([]EventGroup, error)
 }

@@ -11,9 +11,8 @@ type (
 // 这样的话 CheckEventGroupIsValid 也能少检查一些
 type Event struct {
 	MessageID MessageID
-	QueueID   QueueID
-	GroupName GroupName
-	Seq       int
-	End       bool
-	Payload   []byte
+	EventGroupIdentifier
+	Seq     int
+	End     bool
+	Payload []byte
 }

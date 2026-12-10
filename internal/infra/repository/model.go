@@ -6,6 +6,8 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain"
 )
 
+// EventDB 保存单条事件内容；组内序号由 (QueueID, GroupName, Seq) 唯一约束保护。
+// State、Retry 和收集进度统一保存在 EventGroupStateDB，不在每条事件上重复维护。
 type EventDB struct {
 	MessageID domain.MessageID
 	domain.EventGroupIdentifier
@@ -14,10 +16,16 @@ type EventDB struct {
 	Payload []byte
 }
 
-// EventGroupStateDB 保存组级 State Retry 和结束边界
+// EventGroupStateDB 保存组级状态、重试次数、收集进度和更新时间，
+// 同时作为事件写入、计时维护、正常领取和超时处理共用的物化互斥点。
 //
-// 首先在插入截止事件的时候，会清理这个事件组中Seq大于截止事件的事件
-// 清理后，若 Amount == EndSeq，意味着中间没有空缺
+// 首个结束事件确定 EndSeq，并清理此前写入的超界事件。结合组内 Seq 唯一的约束，
+// End 为 true 且 Amount == EndSeq 时，表示组内事件已收齐。
+//
+// 成功插入新事件时应同步更新 Amount 和 UpdateAt，再维护序号计时记录，
+// 这些操作属于同一个组级事务。UpdateAt 的实际维护尚待实现。
+// 无结束标记的 Pending 超时和 Processing 超时使用组级更新时间；
+// 较小序号未到达的超时则使用 EventTimeoutDB 中各位置的截止时间。
 type EventGroupStateDB struct {
 	domain.EventGroupIdentifier
 	Amount   int
@@ -28,33 +36,46 @@ type EventGroupStateDB struct {
 	UpdateAt time.Time
 }
 
-// EventTimeoutDB 是想着存着每一条事件的超时时间
-// 只有三种超时情况：
-// 1. 普通事件占用了截止事件的 Seq, Pending超时
-// 2. 一个较大的事件到达了，但是较小的事件仍未到达，等待后超时
-// 3. Processing 超时
+// EventTimeoutDB 按事件组和 Seq 记录位置的等待截止时间或已到达标记，
+// 同一组的同一序号应只有一条记录。独立存表便于扫描缺口超时，
+// 避免把计时调度混入事件内容读取或正常领取流程。
 //
-// 其中只有2需要给每个事件单独计时，1和3通过 EventGroupStateDB.UpdateAt 来解决
+// 新事件 seq=n 成功写入后，为 1..n-1 中尚无记录的位置建立截止时间；
+// 已有位置不重新计时，n 对应的位置设为 config.Permanent，表示已经到达。
+// 已到达标记保留，防止后续较大序号到达时重新启动这些位置的计时。
+// Permanent 是哨兵值，不是实际到期时间，扫描时必须将其排除。
 type EventTimeoutDB struct {
-	MessageID domain.MessageID
 	domain.EventGroupIdentifier
+	Seq     int
 	Timeout time.Time
 }
 
-// NOTE 一个协程定期扫 EventTimeoutDB，先找到因第二种情况超时的对应事件组
-// 此时这个组不可能满足 FindClaimableGroup 的要求，只剩下与 AddNewEvent 竞争的情况
-// 第二种情况的超时会与 AddNewEvent 竞争 EventGroupStateDB 的互斥锁
-// 但是如果是先 AddNewEvent，此时满足条件了再被插入了 FindClaimableGroup，然后超时才执行就会出问题
-// 所以超时也需要用条件更新（已被聚合方法取代）
-// 最后，从 EventTimeoutDB 种删除这个事件组的超时信息
-// 如果是多个协程，处理办法同 FindClaimableGroup
+// 缺失序号超时采用两阶段读取：
+//  1. 普通读取超时表，筛选非 Permanent 且已过期的记录，按组标识去重。
+//     禁止对超时表做锁定扫描，避免时间范围上的锁影响计时记录写入。
+//  2. 按候选组标识查询物化组状态行，在 WHERE 中限制 Pending 且未收齐，
+//     并在同一次查询中申请该组状态行的排他锁，锁持有到事务提交。
+//
+// 候选只是扫描时的观察结果。若正常写入或领取先持有组锁，超时处理不能并发修改；
+// 等待后按当前组状态匹配 WHERE，已收齐或已被领取的组不再返回，不匹配就不处理。
+// 查询匹配并持锁后，应用服务直接调用 MarkDead 和 UpdateEventGroupState，
+// 无需在聚合中重复判断同一组条件，也不需要在写回时再做一套条件更新。
+// 收集超时直接将整组置为 Dead，不增加 Retry；整组计时记录的清理仍待接入。
 
-// WARN 理论上会出现其实过时了，但是读-改之间被插入了 AddNewEvent 与 FindClaimableGroup，导致组集齐又被分发的情况
-// 这时候超时应该失败
-// 对于去重：中间件使用唯一键、消费者自行实现，但窗口远大于超时窗口，且触发此类超时是在首次到达消费者前的
-// 故接受这种情况，因为此情况的波动较小且极难触发，且对于去重无影响
+// 无结束标记的 Pending 超时使用 State == Pending、End == false 和更新时间条件。
+// MySQL 查询应预先计算 cutoff = now - PendingTimeout，再比较 UpdateAt <= cutoff，
+// 避免在时间列上逐行做减法。筛选及状态写回仍由组状态行的排他锁和事务保护。
+//
+// 若结束事件先成功落库，End 已为 true，该组就不再匹配这条 Pending 超时查询；
+// 已收齐则允许正常领取，仍有缺口则交给缺失序号超时处理。
+// 普通事件先占用结束序号导致结束事件被唯一键拒绝，是 Pending 超时兜底的典型情况。
+// 实际查询覆盖全部超过窗口且没有结束标记的 Pending 组，不单独识别序号占用原因。
 
-// NOTE 为什么不直接把 Timeout 放到 EventDB 中
-// 如果放到了 EventDB 中，那查超时的时候就首先需要通过 EventGroupStateDB
-// 但是 EventGroupStateDB 中没有足够的信息来体现事件级别的超时
-// 处理的流程可能会衔接在 FindClaimableGroup 后，造成职责混乱
+// PendingTimeout 大于 UnreachedTimeout。新缺口计时和 UpdateAt 来自同一次成功写入，
+// 因此缺口先达到截止时间；后续写入只刷新 UpdateAt，不顺延已有缺口的截止时间。
+// 正常领取只看组状态、结束标记和完整性，不因 UpdateAt 较旧就拒绝已经收齐的组。
+//
+// 当前先按单扫描协程设计超时清理。真实数据库的索引、隔离级别和执行计划
+// 会影响实际锁范围，需在 MySQL 实现阶段验证，不能仅凭时间条件断言临键锁范围。
+// 以上事务与锁约束是数据库实现要求，当前内存仓储没有模拟这些并发保证。
+// 详细流程与时序图见 docs/adr/0010-handle-group-timeouts.md。
