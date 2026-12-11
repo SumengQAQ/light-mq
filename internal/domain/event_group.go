@@ -56,7 +56,7 @@ func (e EventGroup) MarkProcessing() (EventGroup, error) {
 	}
 }
 
-func (e EventGroup) MarkDead() (EventGroup, error) {
+func (e EventGroup) markDead() (EventGroup, error) {
 	if len(e.Events) == 0 {
 		return EventGroup{}, NoEventsInGroupError{
 			UK: fmt.Sprintf("queue_id: %d, group_name: %s", e.QueueID, e.GroupName),
@@ -68,6 +68,20 @@ func (e EventGroup) MarkDead() (EventGroup, error) {
 	} else {
 		return converted, nil
 	}
+}
+
+// 这样语义更清楚一些，不会混，虽然目前效果是一样的
+
+func (e EventGroup) UnreachedTimeout() (EventGroup, error) {
+	return e.markDead()
+}
+
+func (e EventGroup) PendingTimeout() (EventGroup, error) {
+	return e.markDead()
+}
+
+func (e EventGroup) ProcessingTimeout(maxRetry int) (EventGroup, error) {
+	return e.ApplyResult(false, maxRetry)
 }
 
 func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) {
@@ -88,7 +102,7 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 		}
 	}
 
-	if e.Retry+1 > maxRetry {
+	if e.Retry == maxRetry {
 		if converted, err := e.transferTo(StateDead); err != nil {
 			return EventGroup{}, err
 		} else {
@@ -122,26 +136,26 @@ func (e EventGroup) CanClaim(rule SubscriptionRule) bool {
 	}
 }
 
-func (e EventGroup) TimeoutBecauseUnreachedEvent() (EventGroup, error) {
-	// 防止把 StatePending 以外的荒唐变成 Dead
-	if e.State != StatePending {
-		return EventGroup{}, TimeoutConditionMismatchError{
-			EventGroupIdentifier: e.EventGroupIdentifier,
-			Err: TransferError{
-				From: e.State,
-				To:   StateDead,
-			},
-		}
-	}
-
-	converted, _ := e.transferTo(StateDead)
-
-	// 防止把刚集齐的事件组变成 Dead
-	if e.End && len(converted.Events) == converted.EndSeq {
-		return EventGroup{}, TimeoutConditionMismatchError{
-			EventGroupIdentifier: e.EventGroupIdentifier,
-		}
-	}
-
-	return converted, nil
-}
+// func (e EventGroup) TimeoutBecauseUnreachedEvent() (EventGroup, error) {
+// 	// 防止把 StatePending 以外的荒唐变成 Dead
+// 	if e.State != StatePending {
+// 		return EventGroup{}, TimeoutConditionMismatchError{
+// 			EventGroupIdentifier: e.EventGroupIdentifier,
+// 			Err: TransferError{
+// 				From: e.State,
+// 				To:   StateDead,
+// 			},
+// 		}
+// 	}
+//
+// 	converted, _ := e.transferTo(StateDead)
+//
+// 	// 防止把刚集齐的事件组变成 Dead
+// 	if e.End && len(converted.Events) == converted.EndSeq {
+// 		return EventGroup{}, TimeoutConditionMismatchError{
+// 			EventGroupIdentifier: e.EventGroupIdentifier,
+// 		}
+// 	}
+//
+// 	return converted, nil
+// }

@@ -97,7 +97,11 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID domain.Queu
 
 // WARN 内存版本的很难表示锁，干脆先不写锁了，反正又不能起到等待的效果……
 
-func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) (err error) {
+func (m *MemoryRepo) AddNewEvent(
+	ctx context.Context,
+	event domain.Event,
+	canGetNow domain.CanGetNow,
+) error {
 	// MessageID 是唯一键，写入不了的话，肯定等着Pending超时直接进死信
 	for _, eventDB := range m.eventTable {
 		if eventDB.MessageID == event.MessageID {
@@ -152,13 +156,15 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) (err e
 
 			tmp := m.eventGroupStateTable[originalPK]
 			tmp.Amount += 1
+			tmp.UpdateAt = canGetNow.Now()
 			m.eventGroupStateTable[originalPK] = tmp
 
 			return nil
 		}
 
-		tmpEventGroupState := m.eventGroupStateTable[originalPK]
-		tmpEventGroupState.Amount += 1
+		tmp := m.eventGroupStateTable[originalPK]
+		tmp.Amount += 1
+		tmp.UpdateAt = canGetNow.Now()
 
 		if event.End == true {
 			// NOTE 移除大于截止事件 Seq 的全部事件（相同序号已被唯一键挡住）
@@ -174,15 +180,15 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) (err e
 				delete(m.eventTable, pk)
 			}
 
-			tmpEventGroupState.End = true
-			tmpEventGroupState.EndSeq = event.Seq
-			tmpEventGroupState.Amount -= len(pks)
+			tmp.End = true
+			tmp.EndSeq = event.Seq
+			tmp.Amount -= len(pks)
 		}
 
 		m.eventTable[m.eventTableNextPK] = fromEventToEventDB(event)
 		m.eventTableNextPK++
 
-		m.eventGroupStateTable[originalPK] = tmpEventGroupState
+		m.eventGroupStateTable[originalPK] = tmp
 
 		return nil
 	}
@@ -202,18 +208,23 @@ func (m *MemoryRepo) AddNewEvent(ctx context.Context, event domain.Event) (err e
 			QueueID:   event.QueueID,
 			GroupName: event.GroupName,
 		},
-		Amount: 1,
-		State:  domain.StatePending,
-		Retry:  0,
-		End:    event.End,
-		EndSeq: endSeq,
+		Amount:   1,
+		State:    domain.StatePending,
+		Retry:    0,
+		End:      event.End,
+		EndSeq:   endSeq,
+		UpdateAt: canGetNow.Now(),
 	}
 	m.eventStateTableNextPK++
 
 	return nil
 }
 
-func (m *MemoryRepo) UpdateEventGroupState(ctx context.Context, eventGroup domain.EventGroup) error {
+func (m *MemoryRepo) UpdateEventGroupState(
+	ctx context.Context,
+	eventGroup domain.EventGroup,
+	canGetNow domain.CanGetNow,
+) error {
 	// FACT 能走到这里的都经过 domain.EventGroup.ApplyResult 了，而且是拿着锁的，所以理论上没问题，这个 error 对应的只是 ctx
 	// 而且不会去检查事件组内事件和数据库是否一致，因为走到这里的事件组都是已经集齐的了，事件组内事件不会有任何更改
 	// 因为并没有检查事件表，所以其实事件表内没有这一组事件，状态也是可以更新成功的，但是这种情况并不会发生（不过在测试中有所体现）
@@ -228,6 +239,7 @@ func (m *MemoryRepo) UpdateEventGroupState(ctx context.Context, eventGroup domai
 		return EventStateNotFoundError{EventGroupIdentifier: eventGroup.EventGroupIdentifier}
 	}
 	_, eventGroupStateDB := deconstructEventGroup(eventGroup)
+	eventGroupStateDB.UpdateAt = canGetNow.Now()
 	m.eventGroupStateTable[originalPK] = eventGroupStateDB
 	return nil
 }
@@ -263,6 +275,7 @@ func (m *MemoryRepo) GetEventGroup(
 func (m *MemoryRepo) EnableEventTimer(
 	ctx context.Context,
 	eventGroupIdentifier domain.EventGroupIdentifier,
+	canGetNow domain.CanGetNow,
 	leSeq int,
 	unreachedTimeout time.Duration,
 ) error {
@@ -280,7 +293,7 @@ func (m *MemoryRepo) EnableEventTimer(
 		m.eventTimeoutTable[m.eventTimeoutTableNextPK] = EventTimeoutDB{
 			EventGroupIdentifier: eventGroupIdentifier,
 			Seq:                  seq,
-			Timeout:              time.Now().Add(unreachedTimeout),
+			Timeout:              canGetNow.Now().Add(unreachedTimeout),
 		}
 		m.eventTimeoutTableNextPK++
 	}
@@ -301,11 +314,14 @@ func (m *MemoryRepo) EnableEventTimer(
 	return nil
 }
 
-func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(ctx context.Context) ([]domain.EventGroup, error) {
+func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(
+	ctx context.Context,
+	canGetNow domain.CanGetNow,
+) ([]domain.EventGroup, error) {
 	// 可以直接检索的时候申请 EventGroupStateDB 的排他锁一步到位吗？
 	// 好像也不是不行，但是SQL一定会很难写……
 	eventGroupIdentifierWithTimeout := make(map[domain.EventGroupIdentifier]struct{})
-	now := time.Now()
+	now := canGetNow.Now()
 	for _, eventTimeoutDB := range m.eventTimeoutTable {
 		if eventTimeoutDB.Timeout != config.Permanent && eventTimeoutDB.Timeout.Before(now) {
 			eventGroupIdentifierWithTimeout[eventTimeoutDB.EventGroupIdentifier] = struct{}{}
@@ -325,20 +341,22 @@ func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(ctx context.Context) ([
 			eventGroupWithTimeout = append(eventGroupWithTimeout, eventGroup)
 		}
 	}
-	// 直接跟上 MarkDead + UpdateEventGroupState
+	// 直接跟上 UnreachedTimeout + UpdateEventGroupState
 	return eventGroupWithTimeout, nil
 }
 
 func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 	ctx context.Context,
-	now time.Time,
+	canGetNow domain.CanGetNow,
 	timeout time.Duration,
 ) ([]domain.EventGroup, error) {
 	var eventGroups []domain.EventGroup
+	now := canGetNow.Now()
 
 	for _, eventGroupStateDB := range m.eventGroupStateTable {
 		timedOut := eventGroupStateDB.State == domain.StatePending && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
-		if timedOut && !eventGroupStateDB.End {
+		collected := eventGroupStateDB.End && eventGroupStateDB.Amount == eventGroupStateDB.EndSeq
+		if timedOut && !collected {
 			if eventGroup, err := m.GetEventGroup(ctx, eventGroupStateDB.EventGroupIdentifier); err != nil {
 				return nil, err
 			} else {
@@ -346,8 +364,30 @@ func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 			}
 		}
 	}
+	// 因为检索的时候已经携带了条件，故无需经过聚合根方法的检验
+	// 直接跟上 PendingTimeout + UpdateEventGroupState
+	return eventGroups, nil
+}
 
-	// 同理，因为检索的时候已经携带了条件，故无需经过聚合根方法的检验
-	// 直接跟上 MarkDead + UpdateEventGroupState
+func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
+	ctx context.Context,
+	canGetNow domain.CanGetNow,
+	timeout time.Duration,
+) ([]domain.EventGroup, error) {
+	var eventGroups []domain.EventGroup
+	now := canGetNow.Now()
+
+	for _, eventGroupStateDB := range m.eventGroupStateTable {
+		timedOut := eventGroupStateDB.State == domain.StateProcessing && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
+		if timedOut {
+			if eventGroup, err := m.GetEventGroup(ctx, eventGroupStateDB.EventGroupIdentifier); err != nil {
+				return nil, err
+			} else {
+				eventGroups = append(eventGroups, eventGroup)
+			}
+		}
+	}
+	// 因为检索的时候已经携带了条件，故无需经过聚合根方法的检验
+	// 直接跟上 ProcessingTimeout + UpdateEventGroupState
 	return eventGroups, nil
 }

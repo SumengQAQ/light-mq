@@ -79,3 +79,8 @@ type EventTimeoutDB struct {
 // 会影响实际锁范围，需在 MySQL 实现阶段验证，不能仅凭时间条件断言临键锁范围。
 // 以上事务与锁约束是数据库实现要求，当前内存仓储没有模拟这些并发保证。
 // 详细流程与时序图见 docs/adr/0010-handle-group-timeouts.md。
+
+// 对于 Processing 超时，处理方法与 Pending 超时类似
+// 检索 where State == StateProcessing && UpdateAt <= ProcessingTimeout for update 即可
+// 依靠 State 和 Pending 超时区分开，同时因为要求 StateProcessing，也不会和 FindClaimableGroup 撞上
+// 然后跟上 ProcessingTimeout + UpdateEventGroupState
