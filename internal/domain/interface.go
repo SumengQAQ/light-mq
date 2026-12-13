@@ -11,12 +11,12 @@ type Repository interface {
 	AddNewEvent(
 		ctx context.Context,
 		event Event,
-		canGetNow CanGetNow,
+		timeAbstract Time,
 	) error
 	UpdateEventGroupState(
 		ctx context.Context,
 		eventGroup EventGroup,
-		canGetNow CanGetNow,
+		timeAbstract Time,
 	) error
 	GetEventGroup(ctx context.Context, eventGroupIdentifier EventGroupIdentifier) (EventGroup, error)
 
@@ -29,27 +29,30 @@ type Repository interface {
 	EnableEventTimer(
 		ctx context.Context,
 		eventGroupIdentifier EventGroupIdentifier,
-		canGetNow CanGetNow,
+		timeAbstract Time,
 		leSeq int,
 		timeout time.Duration,
 	) error
 	GetEventGroupsWhichUnreachedTimeout(
 		ctx context.Context,
-		canGetNow CanGetNow,
+		timeAbstract Time,
 	) ([]EventGroup, error)
 	GetEventGroupsWhichPendingTimeout(
 		ctx context.Context,
-		canGetNow CanGetNow,
+		timeAbstract Time,
 		timeout time.Duration,
 	) ([]EventGroup, error)
 	GetEventGroupsWhichProcessingTimeout(
 		ctx context.Context,
-		canGetNow CanGetNow,
+		timeAbstract Time,
 		timeout time.Duration,
 	) ([]EventGroup, error)
+
+	CleanUpTimeoutTable(ctx context.Context, eventGroupIdentifier EventGroupIdentifier) error
 }
 
-// CanGetNow 为了以后的测试，需要把时间相关的方法依赖注入
-type CanGetNow interface {
+// Time 为了以后的测试，需要把时间相关的方法依赖注入
+type Time interface {
 	Now() time.Time
+	Sleep(d time.Duration)
 }

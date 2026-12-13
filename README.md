@@ -1,6 +1,6 @@
 # light-mq
 
-一个按事件组投递和消费的轻量消息队列实验项目。项目目前处于设计和规约持续收敛阶段，README 只描述已经确认的架构方向；Go 实现、v2 规约和部分细节仍可能不同步。
+一个按事件组投递和消费的轻量消息队列实验项目。项目目前处于设计和规约持续收敛阶段，README 只描述已经确认的架构方向；Go 实现与规约的覆盖范围仍有差异。
 
 ## 项目想解决什么问题
 
@@ -34,7 +34,7 @@ stateDiagram-v2
 
 ### 领取和分发使用数据库临界区
 
-项目不依赖 Go 进程内的全局锁来保证跨协程、跨实例的一致性。事件组的领取和第一次分发由数据库事务以及行级排他锁保护，规约中的 `in_reading` 只是对“某个协程已经领取、尚未完成分发提交”这段临界区的抽象。
+项目不依赖 Go 进程内的全局锁来保证跨协程、跨实例的一致性。事件组的领取和第一次分发由数据库事务以及行级排他锁保护，归档的 v2 规约中的 `in_reading` 只是对“某个协程已经领取、尚未完成分发提交”这段临界区的抽象。
 
 旧设计中的 `before` 和 `after` 已经移除。当前模型把“领取事件组”“将状态改成 `Processing`”以及“放入网络缓冲区”合并到分发临界区中，避免引入与真实事务边界不一致的中间状态。具体背景见 [ADR-0002](./docs/adr/0002-replace-before-after-with-in-reading.md)。
 
@@ -44,7 +44,7 @@ stateDiagram-v2
 
 系统初始化时就为每个事件组固定一个逻辑消费者；之后无论第一次分发还是进入 `Failed` 后重试，都只能发送给这个固定消费者。消费者自身可以把这个逻辑消费者分配给不同实例，但这属于消费者侧的负载均衡职责。
 
-这个设计已经通过 [ADR-0003](./docs/adr/0003-sticky-consumer-for-group-retry.md) 确认；当前 v2 规约已经用不变的 `dispatch[(queue, group)]` 映射实现固定消费者归属。生产实现可以把它落成持久化的 `consumer_owner` 字段，但这属于规约抽象之外的工程落地方式。
+这个设计已经通过 [ADR-0003](./docs/adr/0003-sticky-consumer-for-group-retry.md) 确认。归档的 v2 规约已经用不变的 `dispatch[(queue, group)]` 映射实现固定消费者归属。生产实现可以把它落成持久化的 `consumer_owner` 字段，但这属于规约抽象之外的工程落地方式。
 
 ### 消费端去重
 
@@ -79,24 +79,28 @@ flowchart LR
 
 ## 规约状态
 
-当前主要规约是 [`spec/MQv2.tla`](./spec/MQv2.tla)。v2 已经包含 `in_reading`、网络缓冲区、消费者队列、处理缓冲区、超时和条件写回，并用不变的 `dispatch[(queue, group)]` 映射抽象事件组的固定消费者归属；生产侧如何持久化和恢复这份归属属于实现细节，规约不展开具体字段或存储方案。
+当前的 [StateMachine.tla](./spec/StateMachine.tla) 只描述单个事件组的核心状态机。模型用 `state` 和 `retry` 记录状态与重试次数。`TransferTo` 只改变状态，`ApplyResult(FALSE)` 在重试次数未达上限且允许进入 `Failed` 时才将计数加一。
 
-`spec/check_result2.txt` 保存过一个重要反例：同一事件组第一次发送给 C1，失败后第二次发送给 C2；由于去重缓存按消费者隔离，C2 无法看到 C1 的去重记录。这个反例正是固定消费者归属设计的来源，不应被当成当前规约已经通过的结果。
+[StateMachine.cfg](./spec/StateMachine.cfg) 将 `MAX_RETRY` 设为 3。TLC 穷举了 17 个不同状态，检查了重试次数上界，并在规约声明的弱公平性假设下验证了事件组最终离开 `Pending`、进入终态且不再离开。该检查尚未验证具体投递流程对核心状态机的精化关系，也没有覆盖 Go 实现。
 
-使用 `common.cfg` 进行完整状态空间检查：
+在仓库根目录执行以下命令即可复现检查。
 
 ```bash
 cd spec
-java -cp ~/tla2tools.jar tlc2.TLC -deadlock -config common.cfg MQv2.tla
+java -cp ~/tla2tools.jar tlc2.TLC -config StateMachine.cfg StateMachine.tla
 ```
 
-`simulation.cfg` 用于 `MAX_UID = 3、MAX_RETRY = 2` 的仿真。该配置不能再进行完整穷举，使用 `num = 100000` 的仿真检查已经通过；仿真通过不等于完整状态空间证明。运行方式如下：
+### 历史规约
+
+[归档目录](./spec/archive/) 保留了早期模型、检查配置和运行记录。[MQv2.tla](./spec/archive/MQv2.tla) 曾建模领取、网络缓冲区、消费者队列、超时和结果写回。[历史反例](./spec/archive/check_result2.txt) 展示了同一组先后发给 C1 和 C2 时，C2 无法看到 C1 的去重记录。这也是固定消费者归属的设计由来。
+
+如需复现 v2 的检查，从仓库根目录进入归档目录。第一条 Java 命令运行小规模穷举，第二条运行 `MAX_UID = 3`、`MAX_RETRY = 2` 的仿真。该配置曾通过 100000 条轨迹的仿真，未做完整穷举。
 
 ```bash
+cd spec/archive
+java -cp ~/tla2tools.jar tlc2.TLC -deadlock -config common.cfg MQv2.tla
 java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulation.cfg MQv2.tla
 ```
-
-仓库中的 [`spec/MQ.tla`](./spec/MQ.tla)、[`spec/MQ.md`](./spec/MQ.md) 和 [`spec/结果.txt`](./spec/结果.txt) 属于较早版本，仍然包含 `before`、`after` 等旧模型内容，不能作为当前 v2 设计的完整说明。
 
 ## 已确认的正确性目标
 
@@ -107,15 +111,15 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 - 事件组重试时保持初始化阶段确定的逻辑消费者归属。
 - 消费者入口可以通过按消费者隔离的缓存拦截重复投递。
 
-其中网络重复发送和缓存生命周期还需要正式加入规约或实现后，才能进行完整验证；固定消费者归属已经由当前 v2 中的 `dispatch` 映射覆盖。
+其中网络重复发送和缓存生命周期还需要正式加入规约或实现后，才能进行完整验证。归档的 v2 模型用 `dispatch` 映射表示固定消费者归属。
 
 ## 已知限制
 
 - 当前只考虑单机和有限模型，没有建模集群、副本、分布式时钟和跨机房故障。
-- 事件组完整性在规约中主要用结束标记抽象；真实实现还需要根据序号连续性和结束后的序号拒绝规则判断是否完整。
+- 事件组完整性在归档的 v2 规约中主要用结束标记抽象；真实实现还需要根据序号连续性和结束后的序号拒绝规则判断是否完整。
 - 当前规约没有完整建模消费者处理耗时、网络重复发送和返回消息乱序。
 - 消费者逻辑身份与消费者实例身份的映射属于消费者侧职责，当前中间件不提供实例级故障转移。
-- Go 实现、v2 规约和 ADR 仍在逐步对齐，运行结果应以对应版本的规约和配置文件为准。
+- Go 实现、核心状态机规约和 ADR 仍在逐步对齐，运行结果应以对应版本的规约和配置文件为准。
 
 ## 目录
 
@@ -131,9 +135,7 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 │   ├── domain/              Event、EventGroup 与领域状态机
 │   └── infra/repository/    内存仓储及持久化映射
 └── spec/
-    ├── MQv2.tla             当前规约
-    ├── MQ.tla、MQ.md         旧版规约及说明
-    ├── common.cfg            小规模完整检查配置
-    ├── simulation.cfg        仿真配置
-    └── check_result*.txt     规约检查记录
+    ├── StateMachine.tla      事件组核心状态机
+    ├── StateMachine.cfg      状态机检查配置
+    └── archive/              历史规约、配置和检查记录
 ```

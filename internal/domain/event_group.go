@@ -35,9 +35,6 @@ func (e EventGroup) transferTo(state State) (EventGroup, error) {
 	}
 	// 因为是值接收者方法，所以不会影响原来的事件
 	e.State = state
-	if state == StateFailed {
-		e.Retry++
-	}
 	return e, nil
 }
 
@@ -113,6 +110,7 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 	if converted, err := e.transferTo(StateFailed); err != nil {
 		return EventGroup{}, err
 	} else {
+		converted.Retry++
 		return converted, nil
 	}
 }
