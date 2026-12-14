@@ -20,8 +20,6 @@ type EventGroup struct {
 	Events []Event
 	State  State
 	Retry  int
-	End    bool
-	EndSeq int
 }
 
 func (e EventGroup) IsTerminal() bool {

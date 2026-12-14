@@ -7,15 +7,16 @@
 | 编号                                                            | 决策主题                                 | 状态   | 当前实现 / 规约情况                                                          |
 | --------------------------------------------------------------- | ---------------------------------------- | ------ | ---------------------------------------------------------------------------- |
 | [ADR-0001](./0001-unique-uid-before-persist.md)                 | 落库前按 uid 收敛返回结果                | 已接受 | 规约使用 `PickOne` 表达 uid 唯一；实现侧依赖唯一键和更新语义                 |
-| [ADR-0002](./0002-replace-before-after-with-in-reading.md)      | 用 `in_reading` 合并 `before` 与 `after` | 已接受 | 当前 v2 规约使用 `in_reading` 表达领取临界区                                 |
-| [ADR-0003](./0003-sticky-consumer-for-group-retry.md)           | 事件组重试时固定逻辑消费者归属           | 已接受 | 当前 v2 规约以初始化时固定的 `dispatch` 映射表达；Go 持久化方式尚未实现      |
-| [ADR-0004](./0004-discard-events-after-end-sequence.md) | 首个结束序号确定后清理已有超界事件 | 已接受 | 内存仓储已实现；真实数据库入库和清理流程尚未实现，规约未建模 |
+| [ADR-0002](./0002-replace-before-after-with-in-reading.md)      | 用 `in_reading` 合并 `before` 与 `after` | 已接受 | 归档的 v2 规约使用 `in_reading` 表达领取临界区                                 |
+| [ADR-0003](./0003-sticky-consumer-for-group-retry.md)           | 事件组重试时固定逻辑消费者归属           | 已接受 | 归档的 v2 规约以初始化时固定的 `dispatch` 映射表达；Go 持久化方式尚未实现      |
+| [ADR-0004](./0004-discard-events-after-end-sequence.md) | 首个结束序号确定后清理已有超界事件 | 已接受 | 内存仓储已实现，数据库规约已建模，MySQL 入库和清理流程待实现 |
 | [ADR-0005](./0005-first-end-event-defines-group-boundary.md) | 同组只接受首个 `end=true` 事件 | 实施中 | 内存仓储已实现拒绝后续结束事件及超界清理；真实数据库组级事务互斥待实现 |
 | [ADR-0006](./0006-lock-group-state-when-selecting-candidate.md) | 多协程领取时在候选查询中锁定组状态       | 实施中 | 内存仓储已移除模拟锁和锁后复核；应用服务事务编排与 MySQL 候选锁定查询待实现 |
 | [ADR-0007](./0007-move-group-state-update-to-repository.md) | 以事件组聚合承载组级状态 | 已接受，部分被 ADR-0008 修正 | `EventGroup` 聚合和对应测试已建立；`IsValid` 已由 ADR-0008 删除；MySQL 仓储和事务并发验证待完成 |
 | [ADR-0008](./0008-drop-abnormal-group-table.md) | 删除异常事件组表，改用唯一索引 | 已接受 | 异常表、三个仓储方法、`IsValid` 和 `EventGroupIllegalError` 已移除；`(queue_id, group_name, seq)` 唯一索引待 MySQL 实现时建立 |
 | [ADR-0009](./0009-classify-retryable-errors.md) | 由应用服务层定义重试语义 | 实施中 | 应用服务层接口已建立；具体错误构造及路由层接入待完成 |
 | [ADR-0010](./0010-handle-group-timeouts.md) | 以序号计时与组级锁定查询处理超时 | 已接受 | 三条超时路径的设计已确定，聚合入口已建立，仓储实现和测试仍在完善 |
+| [ADR-0011](./0011-refine-database-model-from-state-machine.md) | 按事件组状态机与数据库行为分层重构 TLA+ 规约 | 实施中 | 单组数据库模型已通过安全性精化检查，超时与锁待建模 |
 
 ## 按状态查看
 
@@ -34,6 +35,7 @@
 - **ADR-0005**：内存仓储已实现顺序写入规则；数据库事务和并发互斥仍在实现中。
 - **ADR-0006**：不再保留先查候选再加锁复核的方案；内存仓储负责筛选与组装，应用服务编排领取事务，MySQL 候选查询同时加锁并使用 `SKIP LOCKED`。
 - **ADR-0009**：重试语义由应用服务层错误承载；逐个领域或基础设施错误实现 `Retryable()`、再合并错误链结论的方案已撤回。
+- **ADR-0011**：以核心状态机约束单组数据库操作，当前验证安全性精化，后续补充超时与并发领取。
 
 ### 提议中，等待确认
 

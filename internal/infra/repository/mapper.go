@@ -1,6 +1,8 @@
 package repository
 
-import "github.com/SumengQAQ/light-mq/internal/domain"
+import (
+	"github.com/SumengQAQ/light-mq/internal/domain"
+)
 
 func fromEventToEventDB(event domain.Event) EventDB {
 	return EventDB{
@@ -33,22 +35,27 @@ func assembleEventGroup(eventDBs []EventDB, eventStateDB EventGroupStateDB) doma
 		Events:               events,
 		State:                eventStateDB.State,
 		Retry:                eventStateDB.Retry,
-		End:                  eventStateDB.End,
-		EndSeq:               eventStateDB.EndSeq,
 	}
 }
 
 func deconstructEventGroup(eventGroup domain.EventGroup) ([]EventDB, EventGroupStateDB) {
 	eventDBs := make([]EventDB, len(eventGroup.Events))
+	end := false
+	endSeq := 0
 	for i, event := range eventGroup.Events {
 		eventDBs[i] = fromEventToEventDB(event)
+		// 不需要担心多个截止事件，因为写入的时候就有防御了
+		if event.End {
+			end = true
+			endSeq = event.Seq
+		}
 	}
 	return eventDBs, EventGroupStateDB{
 		EventGroupIdentifier: eventGroup.EventGroupIdentifier,
 		Amount:               len(eventGroup.Events),
 		State:                eventGroup.State,
 		Retry:                eventGroup.Retry,
-		End:                  eventGroup.End,
-		EndSeq:               eventGroup.EndSeq,
+		End:                  end,
+		EndSeq:               endSeq,
 	}
 }

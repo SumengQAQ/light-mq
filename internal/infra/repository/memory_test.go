@@ -195,10 +195,8 @@ func TestFindClaimableGroup(t *testing.T) {
 						End: true,
 					},
 				},
-				State:  domain.StatePending,
-				Retry:  0,
-				End:    true,
-				EndSeq: 3,
+				State: domain.StatePending,
+				Retry: 0,
 			},
 			err: nil,
 		},
@@ -791,8 +789,6 @@ func TestUpdateEventGroupState(t *testing.T) {
 			Events: []domain.Event{{MessageID: "1", Seq: 1, End: true}},
 			State:  domain.StatePending,
 			Retry:  0,
-			End:    true,
-			EndSeq: 1,
 		}
 
 		wantErr := EventStateNotFoundError{}
@@ -816,7 +812,7 @@ func TestUpdateEventGroupState(t *testing.T) {
 			t.Run(fmt.Sprintf("%s -> %s", state1, state2), func(t *testing.T) {
 				memoryRepo := MemoryRepo{
 					eventTable: map[PK]EventDB{
-						PK(1): {End: true},
+						PK(1): {Seq: 1, End: true},
 					},
 					eventGroupStateTable: map[PK]EventGroupStateDB{
 						PK(1): {
@@ -831,11 +827,9 @@ func TestUpdateEventGroupState(t *testing.T) {
 					eventStateTableNextPK: 2,
 				}
 				eventGroup := domain.EventGroup{
-					Events: []domain.Event{{End: true}},
+					Events: []domain.Event{{Seq: 1, End: true}},
 					State:  state2,
 					Retry:  0,
-					End:    true,
-					EndSeq: 1,
 				}
 
 				mockTime.Sleep(time.Second)
@@ -866,6 +860,9 @@ func TestUpdateEventGroupState(t *testing.T) {
 		}
 	}
 }
+
+// {EventGroupIdentifier:{QueueID:0 GroupName:} Amount:1 State:Pending Retry:0 End:true EndSeq:1 UpdateAt:2026-12-14 12:46:27.184582795 +0800 CST m=+1.005331535},
+// {EventGroupIdentifier:{QueueID:0 GroupName:} Amount:1 State:Pending Retry:0 End:true EndSeq:0 UpdateAt:2026-12-14 12:46:27.184582795 +0800 CST m=+1.005331535}
 
 func TestGetEventGroup(t *testing.T) {
 	t.Run("事件组不存在", func(t *testing.T) {
@@ -919,10 +916,8 @@ func TestGetEventGroup(t *testing.T) {
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State:  domain.StatePending,
-				Retry:  0,
-				End:    true,
-				EndSeq: 2,
+				State: domain.StatePending,
+				Retry: 0,
 			},
 		},
 		{
@@ -951,10 +946,8 @@ func TestGetEventGroup(t *testing.T) {
 				Events: []domain.Event{
 					{MessageID: "1", Seq: 1, End: false},
 				},
-				State:  domain.StatePending,
-				Retry:  0,
-				End:    false,
-				EndSeq: 0,
+				State: domain.StatePending,
+				Retry: 0,
 			},
 		},
 		{
@@ -983,10 +976,8 @@ func TestGetEventGroup(t *testing.T) {
 				Events: []domain.Event{
 					{MessageID: "1", Seq: 2, End: true},
 				},
-				State:  domain.StatePending,
-				Retry:  0,
-				End:    true,
-				EndSeq: 2,
+				State: domain.StatePending,
+				Retry: 0,
 			},
 		},
 		{
@@ -1015,10 +1006,8 @@ func TestGetEventGroup(t *testing.T) {
 				Events: []domain.Event{
 					{MessageID: "1", Seq: 1, End: false},
 				},
-				State:  domain.StateDead,
-				Retry:  0,
-				End:    false,
-				EndSeq: 0,
+				State: domain.StateDead,
+				Retry: 0,
 			},
 		},
 	}
