@@ -267,6 +267,33 @@ func (m *MemoryRepo) GetEventGroup(
 	return assembleEventGroup(eventDBs, *eventGroupStateDB), nil
 }
 
+// GetEventGroupWithoutTerminal 给处理返回结果时用的
+// 如果因为意外出现了想要对终态再次处理返回结果的情况，不需要读出来之后再让聚合根拒绝状态转移了，直接不读终态即可
+func (m *MemoryRepo) GetEventGroupWithoutTerminal(
+	ctx context.Context,
+	eventGroupIdentifier domain.EventGroupIdentifier,
+) (domain.EventGroup, error) {
+	var eventGroupStateDB *EventGroupStateDB
+	for _, state := range m.eventGroupStateTable {
+		if state.EventGroupIdentifier == eventGroupIdentifier && !state.State.IsTerminal() {
+			eventGroupStateDB = new(state)
+			break
+		}
+	}
+	if eventGroupStateDB == nil {
+		return domain.EventGroup{}, EventStateNotFoundError{EventGroupIdentifier: eventGroupIdentifier}
+	}
+
+	eventDBs := make([]EventDB, 0, eventGroupStateDB.Amount)
+	for _, eventDB := range m.eventTable {
+		if eventDB.EventGroupIdentifier == eventGroupIdentifier {
+			eventDBs = append(eventDBs, eventDB)
+		}
+	}
+	sort.Slice(eventDBs, func(i, j int) bool { return eventDBs[i].Seq < eventDBs[j].Seq })
+	return assembleEventGroup(eventDBs, *eventGroupStateDB), nil
+}
+
 // EnableEventTimer 接在 AddNewEvent 后面
 func (m *MemoryRepo) EnableEventTimer(
 	ctx context.Context,

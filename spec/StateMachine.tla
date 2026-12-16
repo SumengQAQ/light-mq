@@ -1,18 +1,11 @@
 ---- MODULE StateMachine ----
-EXTENDS Integers, TLC
+EXTENDS Integers, TLC, Common
 
 VARIABLES state, retry
 
 vars ≜ ⟨state, retry⟩
 
 CONSTANTS MAX_RETRY
-
-StateUninitialized ≜ "Uninitialized"
-StatePending ≜ "Pending"
-StateProcessing ≜ "Processing"
-StateSuccess ≜ "Success"
-StateFailed ≜ "Failed"
-StateDead ≜ "Dead"
 
 States ≜ {StatePending, StateProcessing, StateSuccess, StateFailed, StateDead}
 

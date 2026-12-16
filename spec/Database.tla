@@ -1,13 +1,13 @@
 ---- MODULE Database ----
-EXTENDS Integers, FiniteSets
+EXTENDS Integers, FiniteSets, Common
 
 VARIABLES event, event_group_state
 
 vars ≜ ⟨event, event_group_state⟩
 
-CONSTANTS EVENT_MAX_NUM, MAX_RETRY
+CONSTANTS EVENT_MAX_NUM, MAX_RETRY, EnableDirectPendingToDead, EnableDirectProcessingToDead 
 
-Abstract ≜ INSTANCE StateMachine WITH
+StateMachine ≜ INSTANCE StateMachine WITH
     state ← event_group_state.state,
     retry ← event_group_state.retry,
     MAX_RETRY ← MAX_RETRY
@@ -16,64 +16,78 @@ Init ≜
     ∧ event = {}
     ∧ event_group_state = [
         amount ↦ 0,
-        state ↦ Abstract!StateUninitialized,
+        state ↦ StateUninitialized,
         retry ↦ 0,
         end ↦ FALSE,
         end_seq ↦ 0
      ]
 
 AddNewEvent(seq, end) ≜
-    ∧ event_group_state.state ∈ {Abstract!StateUninitialized, Abstract!StatePending}
+    ∧ event_group_state.state ∈ {StateUninitialized, StatePending}
     ∧ ∀ x ∈ event: seq ≠ x.seq
     ∧ end ⇒ event_group_state.end = FALSE
     ∧ event_group_state.end ⇒ seq < event_group_state.end_seq
     ∧ IF    end
       THEN  LET new_event ≜ {e ∈ event: e.seq < seq} ∪ {[seq ↦ seq, end ↦ TRUE]}
-            IN ∧ event_group_state' = [event_group_state EXCEPT !.amount = Cardinality(new_event), !.end = TRUE, !.end_seq = seq, !.state = Abstract!StatePending]
+            IN ∧ event_group_state' = [event_group_state EXCEPT !.amount = Cardinality(new_event), !.end = TRUE, !.end_seq = seq, !.state = StatePending]
                ∧ event' = new_event
-      ELSE  ∧ event_group_state' = [event_group_state EXCEPT !.amount = @ + 1, !.state = Abstract!StatePending]
+      ELSE  ∧ event_group_state' = [event_group_state EXCEPT !.amount = @ + 1, !.state = StatePending]
             ∧ event' = event ∪ {[seq ↦ seq, end ↦ FALSE]}
 
 ReadAndDistribute ≜
-    ∧ event_group_state.state ∈ {Abstract!StatePending, Abstract!StateFailed}
+    ∧ event_group_state.state ∈ {StatePending, StateFailed}
     ∧ event_group_state.end = TRUE
     ∧ event_group_state.amount = event_group_state.end_seq
-    ∧ Abstract!can_transfer(event_group_state.state, Abstract!StateProcessing)
-    ∧ event_group_state' = [event_group_state EXCEPT !.state = Abstract!StateProcessing]
+    ∧ StateMachine!can_transfer(event_group_state.state, StateProcessing)
+    ∧ event_group_state' = [event_group_state EXCEPT !.state = StateProcessing]
     ∧ UNCHANGED event
 
 HandleReturnedResults ≜
     ∧ LET s ≜ event_group_state.state
-      IN ∧ s ∈ {Abstract!StateProcessing, Abstract!StateFailed}
-         ∧ ∨ ∧ Abstract!can_transfer(s, Abstract!StateSuccess)
-             ∧ event_group_state' = [event_group_state EXCEPT !.state = Abstract!StateSuccess]
-           ∨ ∧ Abstract!can_transfer(s, Abstract!StateDead)
+      IN ∧ s ∈ {StateProcessing, StateFailed}
+         ∧ ∨ ∧ StateMachine!can_transfer(s, StateSuccess)
+             ∧ event_group_state' = [event_group_state EXCEPT !.state = StateSuccess]
+           ∨ ∧ StateMachine!can_transfer(s, StateDead)
              ∧ event_group_state.retry = MAX_RETRY
-             ∧ event_group_state' = [event_group_state EXCEPT !.state = Abstract!StateDead]
-           ∨ ∧ Abstract!can_transfer(s, Abstract!StateFailed)
+             ∧ event_group_state' = [event_group_state EXCEPT !.state = StateDead]
+           ∨ ∧ StateMachine!can_transfer(s, StateFailed)
              ∧ event_group_state.retry < MAX_RETRY
-             ∧ event_group_state' = [event_group_state EXCEPT !.state = Abstract!StateFailed, !.retry = @ + 1]
+             ∧ event_group_state' = [event_group_state EXCEPT !.state = StateFailed, !.retry = @ + 1]
+    ∧ UNCHANGED event
+
+DirectFromPendingToDead ≜
+    ∧ event_group_state.state = StatePending
+    ∧ StateMachine!can_transfer(event_group_state.state, StateDead)
+    ∧ event_group_state' = [event_group_state EXCEPT !.state = StateDead]
+    ∧ UNCHANGED event
+
+DirectFromProcessingToDead ≜
+    ∧ event_group_state.state = StateProcessing
+    ∧ StateMachine!can_transfer(event_group_state.state, StateDead)
+    ∧ event_group_state' = [event_group_state EXCEPT !.state = StateDead]
     ∧ UNCHANGED event
 
 Finish ≜
-    ∧ ∨ event_group_state.state ∈ {Abstract!StateSuccess, Abstract!StateDead}
+    ∧ ∨ event_group_state.state ∈ {StateSuccess, StateDead}
       ∨ ∀ e ∈ event: e.end = FALSE
     ∧ UNCHANGED vars
 
 Safety ≜
-    ∧ Abstract!Init
-    ∧ □[Abstract!Next]_Abstract!vars
+    ∧ StateMachine!Init
+    ∧ □[StateMachine!Next]_StateMachine!vars
 
-Refines ≜ Abstract!Spec
+Refines ≜ StateMachine!Spec
 
-BoundedNumberOfRetry ≜ Abstract!BoundedNumberOfRetry
+BoundedNumberOfRetry ≜ StateMachine!BoundedNumberOfRetry
 
-StateConvergence ≜ Abstract!StateConvergence
+StateConvergence ≜ StateMachine!StateConvergence
 
 Next ≜
     ∨ ∃ seq ∈ 1‥EVENT_MAX_NUM: ∃ bool ∈ BOOLEAN: AddNewEvent(seq, bool)
     ∨ ReadAndDistribute
     ∨ HandleReturnedResults
+    ∨ IF EnableDirectPendingToDead THEN DirectFromPendingToDead ELSE FALSE
+    ∨ IF EnableDirectProcessingToDead THEN DirectFromProcessingToDead ELSE FALSE
     ∨ Finish
 
 Spec ≜
