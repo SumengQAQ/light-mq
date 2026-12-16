@@ -121,6 +121,7 @@ HandlePendingTimeout ≜
 
 HandleProcessingTimeout ≜
     ∧ event_group_state.state = StateProcessing
+    ∧ event_group_state.timeout
     ∧ HandleReturnedResults(FALSE)
 
 Finish ≜
@@ -176,8 +177,8 @@ Spec ≜
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
-  calculated (optimistic):  val = 1.8E-15
-405 states generated, 116 distinct states found, 0 states left on queue.
+  calculated (optimistic):  val = 1.7E-15
+393 states generated, 116 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 10.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 3).
-Finished in 00s at (2026-12-16 14:52:24)
+Finished in 00s at (2026-12-16 14:54:13)
