@@ -1,61 +1,62 @@
 package repository
 
 import (
-	"github.com/SumengQAQ/light-mq/internal/domain"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 )
 
-func fromEventToEventDB(event domain.Event) EventDB {
+func fromEventToEventDB(event event.Event) EventDB {
 	return EventDB{
-		MessageID:            event.MessageID,
-		EventGroupIdentifier: event.EventGroupIdentifier,
-		Seq:                  event.Seq,
-		End:                  event.End,
-		Payload:              event.Payload,
+		MessageID:  event.MessageID,
+		Identifier: event.Identifier,
+		Seq:        event.Seq,
+		End:        event.End,
+		Payload:    event.Payload,
 	}
 }
 
-func fromEventDBToEvent(eventDB EventDB) domain.Event {
-	return domain.Event{
-		MessageID:            eventDB.MessageID,
-		EventGroupIdentifier: eventDB.EventGroupIdentifier,
-		Seq:                  eventDB.Seq,
-		End:                  eventDB.End,
-		Payload:              eventDB.Payload,
+func fromEventDBToEvent(eventDB EventDB) event.Event {
+	return event.Event{
+		MessageID:  eventDB.MessageID,
+		Identifier: eventDB.Identifier,
+		Seq:        eventDB.Seq,
+		End:        eventDB.End,
+		Payload:    eventDB.Payload,
 	}
 }
 
-func assembleEventGroup(eventDBs []EventDB, eventStateDB EventGroupStateDB) domain.EventGroup {
+func assembleEventGroup(eventDBs []EventDB, eventStateDB EventGroupStateDB) event_group.EventGroup {
 	// FACT 肯定是同一组的
-	events := make([]domain.Event, len(eventDBs))
+	events := make([]event.Event, len(eventDBs))
 	for i, eventDB := range eventDBs {
 		events[i] = fromEventDBToEvent(eventDB)
 	}
-	return domain.EventGroup{
-		EventGroupIdentifier: eventStateDB.EventGroupIdentifier,
-		Events:               events,
-		State:                eventStateDB.State,
-		Retry:                eventStateDB.Retry,
+	return event_group.EventGroup{
+		Identifier: eventStateDB.Identifier,
+		Events:     events,
+		State:      eventStateDB.State,
+		Retry:      eventStateDB.Retry,
 	}
 }
 
-func deconstructEventGroup(eventGroup domain.EventGroup) ([]EventDB, EventGroupStateDB) {
+func deconstructEventGroup(eventGroup event_group.EventGroup) ([]EventDB, EventGroupStateDB) {
 	eventDBs := make([]EventDB, len(eventGroup.Events))
 	end := false
 	endSeq := 0
-	for i, event := range eventGroup.Events {
-		eventDBs[i] = fromEventToEventDB(event)
+	for i, eachEvent := range eventGroup.Events {
+		eventDBs[i] = fromEventToEventDB(eachEvent)
 		// 不需要担心多个截止事件，因为写入的时候就有防御了
-		if event.End {
+		if eachEvent.End {
 			end = true
-			endSeq = event.Seq
+			endSeq = eachEvent.Seq
 		}
 	}
 	return eventDBs, EventGroupStateDB{
-		EventGroupIdentifier: eventGroup.EventGroupIdentifier,
-		Amount:               len(eventGroup.Events),
-		State:                eventGroup.State,
-		Retry:                eventGroup.Retry,
-		End:                  end,
-		EndSeq:               endSeq,
+		Identifier: eventGroup.Identifier,
+		Amount:     len(eventGroup.Events),
+		State:      eventGroup.State,
+		Retry:      eventGroup.Retry,
+		End:        end,
+		EndSeq:     endSeq,
 	}
 }

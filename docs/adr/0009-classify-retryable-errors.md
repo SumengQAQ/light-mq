@@ -2,7 +2,7 @@
 
 ## 状态
 
-实施中。旧的“每个具体错误各自声明 `Retryable()`”方案已撤回；应用服务层的错误接口已经建立，具体应用服务错误的构造与路由层接入仍在实现。
+实施中。错误体系正在做铺垫：三层错误已经拆分归类，应用服务层的 `EventServiceError` 骨架已建立。重试语义本身还没有定稿，当前只是占位。
 
 ## 背景
 
@@ -12,38 +12,88 @@
 
 ## 曾考虑但撤回的方案
 
-先前尝试在领域层定义 `CanDistinguishRetryable`，再让每种领域错误和仓储错误分别实现 `Retryable()`。这个方案不采用，原因有二：
+先在领域层定义 `CanDistinguishRetryable`，再让每种领域错误和仓储错误分别实现 `Retryable()`。这个方案已经撤回，原因有二：
 
-1. `Retryable()` 分散在各个错误结构体上时，调用方若只对最外层错误做直接类型断言，会在 `fmt.Errorf` 包装后找不到内层方法。虽然可以用 `errors.As` 沿包装链查找，但逐个错误类型声明重试结论仍会把不同层、不同语境下的结论混在一起。
-2. 包装错误之间可能对重试给出不同结论。例如外层错误认为当前用例可以重试，而内层错误在其自身语境下认为不应重试。规定“不可重试优先”会错误地压过外层用例判断；规定外层优先也会让每个错误类型承担不属于自己的策略。
-
-因此，重试语义不再分散在各个领域和基础设施错误类型上，也不通过遍历错误链合并多个 `Retryable()` 结果。
+1. `Retryable()` 分散在各错误结构体上时，调用方只对最外层错误做类型断言，会在 `fmt.Errorf` 包装后找不到内层方法。
+2. 包装错误之间可能对重试给出不同结论，合并错误链会把不同层次的判断混在一起。
 
 ## 决策
 
-重试分类接口放在应用服务层，由应用服务错误表达当前用例的重试语义。领域错误和基础设施错误只表达各自层次的事实，不实现重试接口；应用服务根据所处用例决定如何构造应用服务错误，再将错误返回给路由层。
+重试分类接口放在应用服务层，由应用服务错误表达当前用例的重试语义。领域错误和基础设施错误只表达各自层次的事实，不实现重试接口；应用服务根据所处用例决定如何构造应用服务错误，再返回给路由层。
 
-应用服务层负责构造带有稳定重试结论的错误。普通 `fmt.Errorf("...: %w", err)` 包装可以用于添加上下文并保留错误链，路由层通过 `errors.As` 查找应用服务错误及其重试结论。禁止重复包装应用服务错误结构体，以免外层结构体掩盖最初始的业务错误；也不递归汇总领域错误和基础设施错误各自的重试意见。
+应用服务层负责构造带有稳定重试结论的错误。普通 `fmt.Errorf("...: %w", err)` 包装可以用于添加上下文并保留错误链，路由层通过 `errors.As` 查找应用服务错误及其重试结论。禁止重复包装应用服务错误结构体，以免外层结构体掩盖最初始的业务错误。
 
-## 理由
+## 错误分层
 
-- 应用服务知道具体用例及其执行上下文，因此有权决定该用例是否值得重试。
-- 领域服务可被多个应用服务复用，不应替不同用例统一决定重试策略。
-- 领域层和基础设施层各自报告事实，不承担应用流程的重试解释权。
-- `fmt.Errorf` 用 `%w` 透传原始错误并保留可诊断信息；重试结论由外层应用服务错误单独表达，不靠从底层错误递归推导。
+这次调整把错误按层归了类。每层只表达自己的事实，不再共享一个领域层的统一底链。
+
+### 领域层
+
+| 包                   | 错误                            | 语义                                 |
+| -------------------- | ------------------------------- | ------------------------------------ |
+| `entity/event`       | `ErrInvalidSequence`            | 构造事件时 `seq <= 0`                |
+| `entity/event`       | `ErrEventSequenceAlreadyExists` | 同组 `seq` 重复，已定义，尚未接入    |
+| `entity/event`       | `ErrEventSeqExceedsEnd`         | `seq` 超过结束序号，已定义，尚未接入 |
+| `entity/event_group` | `ErrNoEventsInGroup`            | 构造聚合时事件为空                   |
+| `value/state`        | `ErrStateTransfer`              | 状态迁移不在矩阵内                   |
+
+原来的 `domain.Error` 底链已删除。各包的领域错误不再挂在一个共享根上，也没有实现 `Unwrap()`。
+
+### 基础设施层
+
+`repository/errors.go` 里的具体错误：
+
+```
+UniqueKeyConflictError      message_id 或 (queue_id, group_name, seq) 唯一键冲突
+EventSeqOverflowError       seq 超过结束序号
+DuplicateEndEventError      已截止后又写入 end
+EventStateNotFoundError     组状态行不存在
+DataChangedError            读取后状态被并发修改
+NoEventGroupAvailableError  当前没有可领取的组
+```
+
+这些错误目前各自 `Unwrap()` 到一个 `repository.Error` 根错误。这个根错误不打算保留，只是还没来得及删。仓储错误只表达持久化层的事实，不对业务做解释，业务解释权在应用服务层。
+
+### 应用服务层
+
+```go
+type CanDistinguishRetryable interface {
+    Retryable() bool
+}
+
+type EventServiceError struct {
+    retryAble bool
+    Msg       string
+    Err       error
+}
+```
+
+`EventServiceError` 套在底层错误外面，`Unwrap()` 返回底层错误，`Retryable()` 返回构造时定下的固定字段。
+
+## 重试语义（待研判）
+
+还没有定稿。现在 `EventService.AddEvent` 里只有 `context.Canceled` 和 `context.DeadlineExceeded` 判为可重试，其余一律不可重试；代码注释写的是“可能还有别的，目前没考虑到”。这只是占位，不是结论。
+
+需要综合研判的至少包括：
+
+- 领域层的参数校验错误、状态迁移错误按语义应当不可重试，但还没有逐个确认
+- 仓储层的 `UniqueKeyConflictError`、`DataChangedError`、`NoEventGroupAvailableError` 各自归到哪边
+- 事务中止、锁超时这类数据库错误怎么归
+- 上下文取消和超时是否一律可重试
+
+## 已知缺口
+
+- 测试没有使用 `NewEvent`、`NewEventGroup`，直接字面量构造 `Event`、`EventGroup`，绕过了创建实体时的校验，`ErrInvalidSequence`、`ErrNoEventsInGroup` 的错误路径没有测试覆盖。
+- 各个错误只做了整理归类，还没适配好。`ErrEventSequenceAlreadyExists`、`ErrEventSeqExceedsEnd` 定义后没有使用；`AddEvent` 里 `NewEvent` 失败时直接 `return err`，还没有包装成 `EventServiceError`。
+- 仓储错误还是原来的结构体，还挂着 `repository.Error` 这个根错误。根错误不打算保留，只是还没来得及删，各个错误也还没按新的语义适配。
+- 路由层通过 `errors.As` 查找 `CanDistinguishRetryable` 并读取重试结论，还没实现。
+- 应用服务层的其他用例还没开始写。
 
 ## 影响
 
-- 新增应用服务错误时，需要明确其重试语义；领域错误和仓储错误不再逐个添加 `Retryable()`。
+- 新增应用服务错误时需要明确其重试语义；领域错误和仓储错误不再逐个添加 `Retryable()`。
 - 可用 `fmt.Errorf` 与 `%w` 添加上下文并保留底层原因；路由层用 `errors.As` 从包装链中查找应用服务错误。
-- 不要重复包装应用服务错误结构体；路由层读取找到的应用服务错误所携带的重试分类，退避、次数上限、上下文取消和调度策略仍由路由层负责。
-- 旧代码中在领域层定义的 `CanDistinguishRetryable` 以及基础设施错误上的 `Retryable()` 实现应移除。
-
-## 当前实现范围
-
-- `internal/app/error.go` 已定义应用服务层的 `CanDistinguishRetryable` 接口，并记录包装约束。
-- 领域层不再定义该接口，仓储错误也已移除逐类型 `Retryable()` 方法。
-- 应用服务层的具体错误类型和错误构造方式，以及路由层通过 `errors.As` 查找并读取重试分类，仍在实现中。
+- 不要重复包装应用服务错误结构体；退避、次数上限、上下文取消和调度策略仍由路由层负责。
 
 ## 错误传播示意
 

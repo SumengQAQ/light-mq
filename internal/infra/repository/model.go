@@ -3,14 +3,16 @@ package repository
 import (
 	"time"
 
-	"github.com/SumengQAQ/light-mq/internal/domain"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
 
 // EventDB 保存单条事件内容；组内序号由 (QueueID, GroupName, Seq) 唯一约束保护。
 // State、Retry 和收集进度统一保存在 EventGroupStateDB，不在每条事件上重复维护。
 type EventDB struct {
-	MessageID domain.MessageID
-	domain.EventGroupIdentifier
+	MessageID types.MessageID
+	identifier.Identifier
 	Seq     int
 	End     bool
 	Payload []byte
@@ -27,9 +29,9 @@ type EventDB struct {
 // 无结束标记的 Pending 超时和 Processing 超时使用组级更新时间；
 // 较小序号未到达的超时则使用 EventTimeoutDB 中各位置的截止时间。
 type EventGroupStateDB struct {
-	domain.EventGroupIdentifier
-	Amount   int
-	State    domain.State
+	identifier.Identifier
+	Amount int
+	state.State
 	Retry    int
 	End      bool
 	EndSeq   int
@@ -45,7 +47,7 @@ type EventGroupStateDB struct {
 // 已到达标记保留，防止后续较大序号到达时重新启动这些位置的计时。
 // Permanent 是哨兵值，不是实际到期时间，扫描时必须将其排除。
 type EventTimeoutDB struct {
-	domain.EventGroupIdentifier
+	identifier.Identifier
 	Seq     int
 	Timeout time.Time
 }

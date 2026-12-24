@@ -1,29 +1,34 @@
-package domain
+package port
 
 import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
 
 type Repository interface {
 	// FindClaimableGroup 返回符合组状态表领取条件的事件组。
-	FindClaimableGroup(ctx context.Context, queueID QueueID) (EventGroup, error)
+	FindClaimableGroup(ctx context.Context, queueID types.QueueID) (event_group.EventGroup, error)
 	AddNewEvent(
 		ctx context.Context,
-		event Event,
+		event event.Event,
 		timeAbstract Time,
 	) error
 	UpdateEventGroupState(
 		ctx context.Context,
-		eventGroup EventGroup,
+		eventGroup event_group.EventGroup,
 		timeAbstract Time,
 	) error
-	GetEventGroup(ctx context.Context, eventGroupIdentifier EventGroupIdentifier) (EventGroup, error)
+	GetEventGroup(ctx context.Context, identifier identifier.Identifier) (event_group.EventGroup, error)
 	GetEventGroupWithoutTerminal(
 		ctx context.Context,
-		eventGroupIdentifier EventGroupIdentifier,
-	) (EventGroup, error)
+		identifier identifier.Identifier,
+	) (event_group.EventGroup, error)
 	// NOTE 因为目前理论上不需要条件更新了……所以好像也不需要这些方法了，让领域服务去得到最新状态之后直接更新即可
 	// MarkProcessing(ctx context.Context, queueID QueueID, groupName GroupName) error
 	// ApplyResult(ctx context.Context, result Result) error
@@ -32,7 +37,7 @@ type Repository interface {
 
 	EnableEventTimer(
 		ctx context.Context,
-		eventGroupIdentifier EventGroupIdentifier,
+		identifier identifier.Identifier,
 		timeAbstract Time,
 		leSeq int,
 		timeout time.Duration,
@@ -40,20 +45,20 @@ type Repository interface {
 	GetEventGroupsWhichUnreachedTimeout(
 		ctx context.Context,
 		timeAbstract Time,
-	) ([]EventGroup, error)
+	) ([]event_group.EventGroup, error)
 	GetEventGroupsWhichPendingTimeout(
 		ctx context.Context,
 		timeAbstract Time,
 		timeout time.Duration,
-	) ([]EventGroup, error)
+	) ([]event_group.EventGroup, error)
 	GetEventGroupsWhichProcessingTimeout(
 		ctx context.Context,
 		timeAbstract Time,
 		timeout time.Duration,
-	) ([]EventGroup, error)
+	) ([]event_group.EventGroup, error)
 	CleanUpTimeoutTable(
 		ctx context.Context,
-		eventGroupIdentifier EventGroupIdentifier,
+		identifier identifier.Identifier,
 		gtSeq int,
 	) error
 }

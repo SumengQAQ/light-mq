@@ -1,9 +1,14 @@
-package domain
+package event_group
 
 import (
 	"reflect"
 	"regexp"
 	"testing"
+
+	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
 
 func TestIsTerminal(t *testing.T) {
@@ -15,42 +20,42 @@ func TestIsTerminal(t *testing.T) {
 		{
 			name: "成功是终态",
 			eventGroup: EventGroup{
-				State: StateSuccess,
+				State: state.Success,
 			},
 			want: true,
 		},
 		{
 			name: "死信是终态",
 			eventGroup: EventGroup{
-				State: StateDead,
+				State: state.Dead,
 			},
 			want: true,
 		},
 		{
 			name: "异常是终态",
 			eventGroup: EventGroup{
-				State: StateSuccess,
+				State: state.Success,
 			},
 			want: true,
 		},
 		{
 			name: "代收集不是终态",
 			eventGroup: EventGroup{
-				State: StatePending,
+				State: state.Pending,
 			},
 			want: false,
 		},
 		{
 			name: "处理中不是终态",
 			eventGroup: EventGroup{
-				State: StateProcessing,
+				State: state.Processing,
 			},
 			want: false,
 		},
 		{
 			name: "失败不是终态",
 			eventGroup: EventGroup{
-				State: StateFailed,
+				State: state.Failed,
 			},
 			want: false,
 		},
@@ -70,54 +75,54 @@ func TestCanClaim(t *testing.T) {
 	tests := []struct {
 		name       string
 		eventGroup EventGroup
-		rule       SubscriptionRule
+		rule       types.SubscriptionRule
 		want       bool
 	}{
 		{
 			name: "没有事件，直接失败",
 			eventGroup: EventGroup{
-				EventGroupIdentifier: EventGroupIdentifier{
+				Identifier: identifier.Identifier{
 					QueueID:   1,
 					GroupName: "test_123",
 				},
 			},
-			rule: SubscriptionRule{1: {r}},
+			rule: types.SubscriptionRule{1: {r}},
 			want: false,
 		},
 		{
 			name: "此队列有匹配规则，期望匹配成功",
 			eventGroup: EventGroup{
-				EventGroupIdentifier: EventGroupIdentifier{
+				Identifier: identifier.Identifier{
 					QueueID:   1,
 					GroupName: "test_123",
 				},
-				Events: []Event{{}},
+				Events: []event.Event{{}},
 			},
-			rule: SubscriptionRule{1: {r}},
+			rule: types.SubscriptionRule{1: {r}},
 			want: true,
 		},
 		{
 			name: "此队列有匹配规则，期望匹配失败",
 			eventGroup: EventGroup{
-				EventGroupIdentifier: EventGroupIdentifier{
+				Identifier: identifier.Identifier{
 					QueueID:   1,
 					GroupName: "example_123",
 				},
-				Events: []Event{{}},
+				Events: []event.Event{{}},
 			},
-			rule: SubscriptionRule{1: {r}},
+			rule: types.SubscriptionRule{1: {r}},
 			want: false,
 		},
 		{
 			name: "此队列无匹配规则，期望匹配失败",
 			eventGroup: EventGroup{
-				EventGroupIdentifier: EventGroupIdentifier{
+				Identifier: identifier.Identifier{
 					QueueID:   1,
 					GroupName: "test_123",
 				},
-				Events: []Event{{}},
+				Events: []event.Event{{}},
 			},
-			rule: SubscriptionRule{0: {r}},
+			rule: types.SubscriptionRule{0: {r}},
 			want: false,
 		},
 	}
@@ -135,68 +140,63 @@ func TestMarkProcessing(t *testing.T) {
 	tests := []struct {
 		name       string
 		eventGroup EventGroup
-		rule       SubscriptionRule
+		rule       types.SubscriptionRule
 		err        error
 	}{
 		{
-			name:       "没有事件",
-			eventGroup: EventGroup{},
-			err:        NoEventsInGroupError{},
-		},
-		{
 			name: "Pending",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{Seq: 1},
 					{Seq: 2, End: true},
 				},
-				State: StatePending,
+				State: state.Pending,
 			},
 			err: nil,
 		},
 		{
 			name: "Failed",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{Seq: 1},
 					{Seq: 2, End: true},
 				},
-				State: StateFailed,
+				State: state.Failed,
 			},
 			err: nil,
 		},
 		{
 			name: "Processing",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{Seq: 1},
 					{Seq: 2, End: true},
 				},
-				State: StateProcessing,
+				State: state.Processing,
 			},
-			err: TransferError{},
+			err: state.ErrStateTransfer{},
 		},
 		{
 			name: "Success",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{Seq: 1},
 					{Seq: 2, End: true},
 				},
-				State: StateSuccess,
+				State: state.Success,
 			},
-			err: TransferError{},
+			err: state.ErrStateTransfer{},
 		},
 		{
 			name: "Dead",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{Seq: 1},
 					{Seq: 2, End: true},
 				},
-				State: StateDead,
+				State: state.Dead,
 			},
-			err: TransferError{},
+			err: state.ErrStateTransfer{},
 		},
 	}
 
@@ -210,8 +210,8 @@ func TestMarkProcessing(t *testing.T) {
 				return
 			}
 
-			if got.State != StateProcessing {
-				t.Fatalf("MarkProcessing() got = %v, want %v", got.State, StateProcessing)
+			if got.State != state.Processing {
+				t.Fatalf("MarkProcessing() got = %v, want %v", got.State, state.Processing)
 			}
 		})
 	}
@@ -220,7 +220,7 @@ func TestMarkProcessing(t *testing.T) {
 func TestApplyResult(t *testing.T) {
 	type want struct {
 		err   error
-		state State
+		state state.State
 	}
 	tests := []struct {
 		name       string
@@ -231,119 +231,119 @@ func TestApplyResult(t *testing.T) {
 		{
 			name: "成功转入Success",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateProcessing,
+				State: state.Processing,
 				Retry: 1,
 			},
 			success: true,
-			want:    want{nil, StateSuccess},
+			want:    want{nil, state.Success},
 		},
 		{
 			name: "失败转入Failed",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateProcessing,
+				State: state.Processing,
 				Retry: 0,
 			},
 			success: false,
-			want:    want{nil, StateFailed},
+			want:    want{nil, state.Failed},
 		},
 		{
 			name: "失败转入Dead",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateProcessing,
+				State: state.Processing,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{nil, StateDead},
+			want:    want{nil, state.Dead},
 		},
 		{
 			name: "Success不能转为Failed",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateSuccess,
+				State: state.Success,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{err: TransferError{}},
+			want:    want{err: state.ErrStateTransfer{}},
 		},
 		{
 			name: "Success不能转为Dead",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateSuccess,
+				State: state.Success,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{err: TransferError{}},
+			want:    want{err: state.ErrStateTransfer{}},
 		},
 		{
 			name: "Dead不能转为Failed",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateDead,
+				State: state.Dead,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{err: TransferError{}},
+			want:    want{err: state.ErrStateTransfer{}},
 		},
 		{
 			name: "Dead不能转为Dead（实际上此处是幂等的，但是不会去尝试写数据库）",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateDead,
+				State: state.Dead,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{err: TransferError{}},
+			want:    want{err: state.ErrStateTransfer{}},
 		},
 		{
 			name: "Success不能转为Success（实际上此处是幂等的，但是不会去尝试写数据库）",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateSuccess,
+				State: state.Success,
 				Retry: 1,
 			},
 			success: true,
-			want:    want{err: TransferError{}},
+			want:    want{err: state.ErrStateTransfer{}},
 		},
 		{
 			name: "Dead不能转为Success",
 			eventGroup: EventGroup{
-				Events: []Event{
+				Events: []event.Event{
 					{MessageID: "1", Seq: 1, End: false},
 					{MessageID: "2", Seq: 2, End: true},
 				},
-				State: StateDead,
+				State: state.Dead,
 				Retry: 1,
 			},
 			success: true,
-			want:    want{err: TransferError{}},
+			want:    want{err: state.ErrStateTransfer{}},
 		},
 	}
 

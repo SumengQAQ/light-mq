@@ -1,14 +1,11 @@
-package domain
+package event_group
 
 import (
-	"fmt"
-	"regexp"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
-
-type EventGroupIdentifier struct {
-	QueueID   QueueID
-	GroupName GroupName
-}
 
 // EventGroup 作为 Event 的聚合根
 // 写入的时候直接写单个 Event，读整个组的时候才读 EventGroup
@@ -16,17 +13,34 @@ type EventGroupIdentifier struct {
 // 因为直到截止消息到达之前也没啥需要保护的不变量（除非是Pending超时才走聚合根），只要保证不绕过聚合根直接删除之类的就行了
 // 而且如果每次写都需要加载全部，也太浪费了而且没必要
 type EventGroup struct {
-	EventGroupIdentifier
-	Events []Event
-	State  State
-	Retry  int
+	identifier.Identifier
+	Events []event.Event
+	state.State
+	Retry int
+}
+
+func NewEventGroup(
+	identifier identifier.Identifier,
+	events []event.Event,
+	state state.State,
+	retry int,
+) (EventGroup, error) {
+	if len(events) == 0 {
+		return EventGroup{}, ErrNoEventsInGroup{identifier}
+	}
+	return EventGroup{
+		Identifier: identifier,
+		Events:     events,
+		State:      state,
+		Retry:      retry,
+	}, nil
 }
 
 func (e EventGroup) IsTerminal() bool {
 	return e.State.IsTerminal()
 }
 
-func (e EventGroup) transferTo(state State) (EventGroup, error) {
+func (e EventGroup) transferTo(state state.State) (EventGroup, error) {
 	// FACT 组已集齐，毕竟这个函数首次调用是在Pending -> Processing的地方，所以不去做组完整性的校验
 	if err := e.State.CanTransferTo(state); err != nil {
 		return EventGroup{}, err
@@ -37,14 +51,7 @@ func (e EventGroup) transferTo(state State) (EventGroup, error) {
 }
 
 func (e EventGroup) MarkProcessing() (EventGroup, error) {
-	// ASSUME 需要组内有事件才有意义，且理论上不会没有事件
-	if len(e.Events) == 0 {
-		return EventGroup{}, NoEventsInGroupError{
-			UK: fmt.Sprintf("queue_id: %d, group_name: %s", e.QueueID, e.GroupName),
-		}
-	}
-
-	if converted, err := e.transferTo(StateProcessing); err != nil {
+	if converted, err := e.transferTo(state.Processing); err != nil {
 		return EventGroup{}, err
 	} else {
 		return converted, nil
@@ -52,13 +59,7 @@ func (e EventGroup) MarkProcessing() (EventGroup, error) {
 }
 
 func (e EventGroup) markDead() (EventGroup, error) {
-	if len(e.Events) == 0 {
-		return EventGroup{}, NoEventsInGroupError{
-			UK: fmt.Sprintf("queue_id: %d, group_name: %s", e.QueueID, e.GroupName),
-		}
-	}
-
-	if converted, err := e.transferTo(StateDead); err != nil {
+	if converted, err := e.transferTo(state.Dead); err != nil {
 		return EventGroup{}, err
 	} else {
 		return converted, nil
@@ -81,16 +82,8 @@ func (e EventGroup) ProcessingTimeout(maxRetry int) (EventGroup, error) {
 
 func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) {
 	// FACT 在处理返回结果时调用
-	// ASSUME 需要组内有事件才有意义，且理论上不会没有事件
-
-	if len(e.Events) == 0 {
-		return EventGroup{}, NoEventsInGroupError{
-			UK: fmt.Sprintf("queue_id: %d, group_name: %s", e.QueueID, e.GroupName),
-		}
-	}
-
 	if success {
-		if converted, err := e.transferTo(StateSuccess); err != nil {
+		if converted, err := e.transferTo(state.Success); err != nil {
 			return EventGroup{}, err
 		} else {
 			return converted, nil
@@ -98,14 +91,14 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 	}
 
 	if e.Retry == maxRetry {
-		if converted, err := e.transferTo(StateDead); err != nil {
+		if converted, err := e.transferTo(state.Dead); err != nil {
 			return EventGroup{}, err
 		} else {
 			return converted, nil
 		}
 	}
 
-	if converted, err := e.transferTo(StateFailed); err != nil {
+	if converted, err := e.transferTo(state.Failed); err != nil {
 		return EventGroup{}, err
 	} else {
 		converted.Retry++
@@ -113,10 +106,7 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 	}
 }
 
-// SubscriptionRule 初始化时向中间件注册各个消费者的
-type SubscriptionRule map[QueueID][]*regexp.Regexp
-
-func (e EventGroup) CanClaim(rule SubscriptionRule) bool {
+func (e EventGroup) CanClaim(rule types.SubscriptionRule) bool {
 	if len(e.Events) == 0 {
 		return false
 	}
@@ -131,27 +121,3 @@ func (e EventGroup) CanClaim(rule SubscriptionRule) bool {
 		return false
 	}
 }
-
-// func (e EventGroup) TimeoutBecauseUnreachedEvent() (EventGroup, error) {
-// 	// 防止把 StatePending 以外的荒唐变成 Dead
-// 	if e.State != StatePending {
-// 		return EventGroup{}, TimeoutConditionMismatchError{
-// 			EventGroupIdentifier: e.EventGroupIdentifier,
-// 			Err: TransferError{
-// 				From: e.State,
-// 				To:   StateDead,
-// 			},
-// 		}
-// 	}
-//
-// 	converted, _ := e.transferTo(StateDead)
-//
-// 	// 防止把刚集齐的事件组变成 Dead
-// 	if e.End && len(converted.Events) == converted.EndSeq {
-// 		return EventGroup{}, TimeoutConditionMismatchError{
-// 			EventGroupIdentifier: e.EventGroupIdentifier,
-// 		}
-// 	}
-//
-// 	return converted, nil
-// }

@@ -79,7 +79,7 @@ flowchart LR
 
 ## 规约状态
 
-当前的 [StateMachine.tla](./spec/StateMachine.tla) 只描述单个事件组的核心状态机。模型用 `state` 和 `retry` 记录状态与重试次数。`TransferTo` 只改变状态，`ApplyResult(FALSE)` 在重试次数未达上限且允许进入 `Failed` 时才将计数加一。
+当前的 [StateMachine.tla](./spec/StateMachine.tla) 只描述单个事件组的核心状态机。模型用 `stateDB` 和 `retry` 记录状态与重试次数。`TransferTo` 只改变状态，`ApplyResult(FALSE)` 在重试次数未达上限且允许进入 `Failed` 时才将计数加一。
 
 [StateMachine.cfg](./spec/StateMachine.cfg) 将 `MAX_RETRY` 设为 3。TLC 穷举了 17 个不同状态，检查了重试次数上界，并在规约声明的弱公平性假设下验证了事件组最终离开 `Pending`、进入终态且不再离开。该检查尚未验证具体投递流程对核心状态机的精化关系，也没有覆盖 Go 实现。
 

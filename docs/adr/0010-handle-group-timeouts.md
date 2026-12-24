@@ -26,7 +26,7 @@
 
 ### 二、用序号记录维护到达与等待
 
-`EventTimeoutDB` 不再保存 `MessageID`，改为保存 `EventGroupIdentifier`、`Seq` 和 `Timeout`。它表达序号位置的到达状态与等待截止时间，同一组同一序号逻辑上应只有一条记录，数据库实现需要落实这项唯一性。
+`EventTimeoutDB` 不再保存 `MessageID`，改为保存 `Identifier`、`Seq` 和 `Timeout`。它表达序号位置的到达状态与等待截止时间，同一组同一序号逻辑上应只有一条记录，数据库实现需要落实这项唯一性。
 
 `EnableEventTimer` 计划紧接成功的 `AddNewEvent` 执行。收到序号 `n` 后：
 

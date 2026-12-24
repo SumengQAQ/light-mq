@@ -1,9 +1,10 @@
 package config
 
-type Env string
+//go:generate go tool stringer -type=Env
+type Env uint8
 
 const (
-	TEST Env = "TEST"
-	DEV  Env = "DEV"
-	PROD Env = "PROD"
+	TEST Env = iota
+	DEV
+	PROD
 )

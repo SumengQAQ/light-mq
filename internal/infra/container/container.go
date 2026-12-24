@@ -2,11 +2,11 @@ package container
 
 import (
 	"github.com/SumengQAQ/light-mq/internal/config"
-	"github.com/SumengQAQ/light-mq/internal/domain"
+	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/infra/repository"
 )
 
-func GetRepositoryAndTransactionManager(env config.Env) (domain.Repository, domain.TransactionManager) {
+func GetRepositoryAndTransactionManager(env config.Env) (port.Repository, port.TransactionManager) {
 	switch env {
 	case config.TEST, config.DEV:
 		return repository.NewMemoryRepo(), &repository.MemoryTransactionManager{}
