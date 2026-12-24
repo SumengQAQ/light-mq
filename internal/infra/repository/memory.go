@@ -433,7 +433,6 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 	return eventGroups, nil
 }
 
-// CleanUpTimeoutTable 的参数 gtSeq 若为 -1，意味着清理这个事件组的全部超时信息
 func (m *MemoryRepo) CleanUpTimeoutTable(
 	ctx context.Context,
 	eventGroupIdentifier domain.EventGroupIdentifier,
@@ -442,7 +441,7 @@ func (m *MemoryRepo) CleanUpTimeoutTable(
 	var pks []PK
 	for pk, eventTimeoutDB := range m.eventTimeoutTable {
 		if eventTimeoutDB.EventGroupIdentifier == eventGroupIdentifier {
-			if gtSeq == -1 || eventTimeoutDB.Seq > gtSeq {
+			if eventTimeoutDB.Seq > gtSeq {
 				pks = append(pks, pk)
 			}
 		}
