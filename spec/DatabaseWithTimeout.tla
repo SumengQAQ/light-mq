@@ -5,7 +5,7 @@ VARIABLES event, event_group_state, timeout_table
 
 vars ≜ ⟨event, event_group_state, timeout_table⟩
 
-CONSTANTS  EVENT_MAX_NUM, MAX_RETRY, EnableDirectPendingToDead, EnableDirectProcessingToDead 
+CONSTANTS EVENT_MAX_NUM, MAX_RETRY, EnableDirectPendingToDead, EnableDirectProcessingToDead 
 
 Permanent ≜ "Permanent"
 Overdue ≜ "Overdue"
@@ -149,7 +149,7 @@ AllTimerIsPermanent ≜
     (event_group_state.end ∧ event_group_state.amount = event_group_state.end_seq) ⇒ ∀ t ∈ timeout_table: t.timeout = Permanent
 
 ExistTimer ≜ 
-    (event_group_state.amount >= 1 ∧ ¬StateMachine!is_terminal(event_group_state.state)) ⇔ timeout_table ≠ {}
+    (event_group_state.amount ≥ 1 ∧ ¬StateMachine!is_terminal(event_group_state.state)) ⇔ timeout_table ≠ {}
 
 Next ≜
     ∨ ∃ seq ∈ 1‥EVENT_MAX_NUM: ∃ bool ∈ BOOLEAN: AddNewEvent(seq, bool)

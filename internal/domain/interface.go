@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -50,12 +51,24 @@ type Repository interface {
 		timeAbstract Time,
 		timeout time.Duration,
 	) ([]EventGroup, error)
-
-	CleanUpTimeoutTable(ctx context.Context, eventGroupIdentifier EventGroupIdentifier) error
+	CleanUpTimeoutTable(
+		ctx context.Context,
+		eventGroupIdentifier EventGroupIdentifier,
+		gtSeq int,
+	) error
 }
 
 // Time 为了以后的测试，需要把时间相关的方法依赖注入
 type Time interface {
 	Now() time.Time
 	Sleep(d time.Duration)
+}
+
+type TransactionManager interface {
+	ObtainDatabaseConnection() *sql.DB
+	WithinTransaction(
+		ctx context.Context,
+		repo Repository,
+		fn func(ctx context.Context, repo Repository) error,
+	) error
 }

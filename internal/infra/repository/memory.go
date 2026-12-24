@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"time"
@@ -432,18 +433,36 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 	return eventGroups, nil
 }
 
+// CleanUpTimeoutTable 的参数 gtSeq 若为 -1，意味着清理这个事件组的全部超时信息
 func (m *MemoryRepo) CleanUpTimeoutTable(
 	ctx context.Context,
 	eventGroupIdentifier domain.EventGroupIdentifier,
+	gtSeq int,
 ) error {
 	var pks []PK
 	for pk, eventTimeoutDB := range m.eventTimeoutTable {
 		if eventTimeoutDB.EventGroupIdentifier == eventGroupIdentifier {
-			pks = append(pks, pk)
+			if gtSeq == -1 || eventTimeoutDB.Seq > gtSeq {
+				pks = append(pks, pk)
+			}
 		}
 	}
 	for _, pk := range pks {
 		delete(m.eventTimeoutTable, pk)
 	}
 	return nil
+}
+
+type MemoryTransactionManager struct{}
+
+func (m MemoryTransactionManager) ObtainDatabaseConnection() *sql.DB {
+	return nil
+}
+
+func (m MemoryTransactionManager) WithinTransaction(
+	ctx context.Context,
+	repo domain.Repository,
+	fn func(ctx context.Context, repo domain.Repository) error,
+) error {
+	return fn(ctx, repo)
 }

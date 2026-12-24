@@ -18,3 +18,21 @@ type CanDistinguishRetryable interface {
 // 每一层只有一个异常，靠对应层的 Error 定位
 // 领域层和基础设施层并没有方法的互相依赖，所以这两层异常并不会嵌套
 // 只有路由层或者应用服务层会套着底下的
+
+type EventServiceError struct {
+	retryAble bool
+	Msg       string
+	Err       error
+}
+
+func (e EventServiceError) Retryable() bool {
+	return e.retryAble
+}
+
+func (e EventServiceError) Error() string {
+	return e.Msg
+}
+
+func (e EventServiceError) Unwrap() error {
+	return e.Err
+}

@@ -1428,6 +1428,7 @@ func TestCleanUpTimeoutTable(t *testing.T) {
 		if err := memoryRepo.CleanUpTimeoutTable(
 			context.Background(),
 			domain.EventGroupIdentifier{},
+			-1,
 		); err != nil {
 			t.Fatalf("期望没有错误, 实际错误是%+v", err)
 		}
