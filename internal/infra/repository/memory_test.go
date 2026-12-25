@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -10,7 +11,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
 )
@@ -50,7 +51,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTable: map[PK]EventDB{
 					PK(1): {
 						MessageID: "1",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -59,7 +60,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(2): {
 						MessageID: "2",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -68,7 +69,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(3): {
 						MessageID: "3",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   2,
 							GroupName: "group1",
 						},
@@ -77,7 +78,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(4): {
 						MessageID: "4",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group2",
 						},
@@ -87,7 +88,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -95,7 +96,7 @@ func TestFindClaimableGroup(t *testing.T) {
 						End:    false,
 					},
 					PK(2): {
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   2,
 							GroupName: "group1",
 						},
@@ -103,7 +104,7 @@ func TestFindClaimableGroup(t *testing.T) {
 						End:    false,
 					},
 					PK(3): {
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group2",
 						},
@@ -115,7 +116,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventStateTableNextPK: 4,
 			},
 			want: event_group.EventGroup{},
-			err:  NoEventGroupAvailableError{},
+			err:  ErrUnavailable,
 		},
 		{
 			name: "有一个收集齐的事件组",
@@ -123,7 +124,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTable: map[PK]EventDB{
 					PK(1): {
 						MessageID: "1",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -132,7 +133,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(2): {
 						MessageID: "2",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -141,7 +142,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(3): {
 						MessageID: "3",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -151,7 +152,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -166,14 +167,14 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			want: event_group.EventGroup{
-				Identifier: identifier.Identifier{
+				EventGroupID: event_group_id.EventGroupID{
 					QueueID:   1,
 					GroupName: "group1",
 				},
 				Events: []event.Event{
 					{
-						MessageID: "1",
-						Identifier: identifier.Identifier{
+						EventID: "1",
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -181,8 +182,8 @@ func TestFindClaimableGroup(t *testing.T) {
 						End: false,
 					},
 					{
-						MessageID: "2",
-						Identifier: identifier.Identifier{
+						EventID: "2",
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -190,8 +191,8 @@ func TestFindClaimableGroup(t *testing.T) {
 						End: false,
 					},
 					{
-						MessageID: "3",
-						Identifier: identifier.Identifier{
+						EventID: "3",
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -210,7 +211,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTable: map[PK]EventDB{
 					PK(1): {
 						MessageID: "1",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -219,7 +220,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(2): {
 						MessageID: "2",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -228,7 +229,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(3): {
 						MessageID: "3",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -238,7 +239,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -253,7 +254,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			want: event_group.EventGroup{},
-			err:  NoEventGroupAvailableError{},
+			err:  ErrUnavailable,
 		},
 		{
 			name: "不会收集处于Success状态的事件组",
@@ -261,7 +262,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTable: map[PK]EventDB{
 					PK(1): {
 						MessageID: "1",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -270,7 +271,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(2): {
 						MessageID: "2",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -279,7 +280,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(3): {
 						MessageID: "3",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -289,7 +290,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -304,7 +305,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			want: event_group.EventGroup{},
-			err:  NoEventGroupAvailableError{},
+			err:  ErrUnavailable,
 		},
 		{
 			name: "不会收集处于Dead状态的事件组",
@@ -312,7 +313,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTable: map[PK]EventDB{
 					PK(1): {
 						MessageID: "1",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -321,7 +322,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(2): {
 						MessageID: "2",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -330,7 +331,7 @@ func TestFindClaimableGroup(t *testing.T) {
 					},
 					PK(3): {
 						MessageID: "3",
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -340,7 +341,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						Identifier: identifier.Identifier{
+						EventGroupID: event_group_id.EventGroupID{
 							QueueID:   1,
 							GroupName: "group1",
 						},
@@ -355,7 +356,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			want: event_group.EventGroup{},
-			err:  NoEventGroupAvailableError{},
+			err:  ErrUnavailable,
 		},
 	}
 
@@ -366,8 +367,8 @@ func TestFindClaimableGroup(t *testing.T) {
 
 			got, err := tt.memoryRepo.FindClaimableGroup(ctx, 1)
 
-			if reflect.TypeOf(err) != reflect.TypeOf(tt.err) {
-				t.Fatalf("期望类型 %T, 实际类型 %T", tt.err, err)
+			if !errors.Is(err, tt.err) {
+				t.Fatalf("期望 %v, 实际 %v", tt.err, err)
 			}
 			if err != nil || tt.err != nil {
 				return
@@ -396,24 +397,38 @@ func TestAddNewEvent(t *testing.T) {
 			},
 			eventTableNextPK: 2,
 		}
-		wantErr := UniqueKeyConflictError{}
-		err := memoryRepo.AddNewEvent(context.Background(), event.Event{MessageID: "1"}, mockTime)
-		if reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
-			t.Fatalf("期望类型 %T, 实际类型 %T", wantErr, err)
+		wantErr := ErrConflict
+		err := memoryRepo.AddNewEvent(context.Background(), event.Event{EventID: "1"}, mockTime)
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("期望 %v, 实际 %v", wantErr, err)
 		}
 	})
 
-	t.Run("同事件组内偏移量冲突", func(t *testing.T) {
+	t.Run("同事件组内偏移量冲突（内容一样）", func(t *testing.T) {
 		memoryRepo := MemoryRepo{
 			eventTable: map[PK]EventDB{
 				PK(1): {MessageID: "1", Seq: 1},
 			},
 			eventTableNextPK: 2,
 		}
-		wantErr := UniqueKeyConflictError{}
-		err := memoryRepo.AddNewEvent(context.Background(), event.Event{MessageID: "2", Seq: 1}, mockTime)
-		if reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
-			t.Fatalf("期望类型 %T, 实际类型 %T", wantErr, err)
+		wantErr := ErrAlreadyExists
+		err := memoryRepo.AddNewEvent(context.Background(), event.Event{EventID: "2", Seq: 1}, mockTime)
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("期望 %v, 实际 %v", wantErr, err)
+		}
+	})
+
+	t.Run("同事件组内偏移量冲突（内容不一样）", func(t *testing.T) {
+		memoryRepo := MemoryRepo{
+			eventTable: map[PK]EventDB{
+				PK(1): {MessageID: "1", Seq: 1, End: true},
+			},
+			eventTableNextPK: 2,
+		}
+		wantErr := ErrConflict
+		err := memoryRepo.AddNewEvent(context.Background(), event.Event{EventID: "2", Seq: 1}, mockTime)
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("期望 %v, 实际 %v", wantErr, err)
 		}
 	})
 
@@ -440,7 +455,7 @@ func TestAddNewEvent(t *testing.T) {
 		}
 		if err := memoryRepo.AddNewEvent(
 			context.Background(),
-			event.Event{MessageID: "2", Seq: 2, End: false},
+			event.Event{EventID: "2", Seq: 2, End: false},
 			mockTime,
 		); err != nil {
 			t.Fatalf("期望没有错误, 实际错误是%+v", err)
@@ -486,7 +501,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			canGetNow: mockTime,
-			event:     event.Event{MessageID: "2", Seq: 2, End: true},
+			event:     event.Event{EventID: "2", Seq: 2, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount:   2,
 				State:    state.Pending,
@@ -517,7 +532,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			canGetNow: mockTime,
-			event:     event.Event{MessageID: "4", Seq: 2, End: true},
+			event:     event.Event{EventID: "4", Seq: 2, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount:   2,
 				State:    state.Pending,
@@ -573,7 +588,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			canGetNow: mockTime,
-			event:     event.Event{MessageID: "3", Seq: 2, End: true},
+			event:     event.Event{EventID: "3", Seq: 2, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount: 2,
 				State:  state.Pending,
@@ -602,7 +617,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			canGetNow: mockTime,
-			event:     event.Event{MessageID: "3", Seq: 4, End: true},
+			event:     event.Event{EventID: "3", Seq: 4, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount: 2,
 				State:  state.Pending,
@@ -615,14 +630,14 @@ func TestAddNewEvent(t *testing.T) {
 
 	for _, tt := range test {
 		t.Run(tt.name, func(t *testing.T) {
-			wantErr := DuplicateEndEventError{}
+			wantErr := event_group.ErrDuplicateEndEvent
 
 			if err := tt.memoryRepo.AddNewEvent(
 				context.Background(),
 				tt.event,
 				tt.canGetNow,
-			); reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
-				t.Fatalf("期望错误是%T, 实际错误是%T", wantErr, err)
+			); !errors.Is(err, wantErr) {
+				t.Fatalf("期望错误是%v, 实际错误是%v", wantErr, err)
 			}
 
 			actually := tt.memoryRepo.eventGroupStateTable[PK(1)]
@@ -633,7 +648,7 @@ func TestAddNewEvent(t *testing.T) {
 	}
 
 	t.Run("组截止后不接受Seq比EndSeq还大的事件", func(t *testing.T) {
-		wantErr := EventSeqOverflowError{}
+		wantErr := event_group.ErrEventSeqExceedsEnd
 		eventGroupStateDB := EventGroupStateDB{
 			Amount: 2,
 			State:  state.Pending,
@@ -653,14 +668,14 @@ func TestAddNewEvent(t *testing.T) {
 			eventTableNextPK:      3,
 			eventStateTableNextPK: 2,
 		}
-		newEvent := event.Event{MessageID: "3", Seq: 4, End: false}
+		newEvent := event.Event{EventID: "3", Seq: 4, End: false}
 
 		if err := memoryRepo.AddNewEvent(
 			context.Background(),
 			newEvent,
 			mockTime,
-		); reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
-			t.Fatalf("期望错误是%T, 实际错误是%T", wantErr, err)
+		); !errors.Is(err, wantErr) {
+			t.Fatalf("期望错误是%v, 实际错误是%v", wantErr, err)
 		}
 
 		actually := memoryRepo.eventGroupStateTable[PK(1)]
@@ -687,7 +702,7 @@ func TestAddNewEvent(t *testing.T) {
 			eventTableNextPK:      3,
 			eventStateTableNextPK: 2,
 		}
-		newEvent := event.Event{MessageID: "3", Seq: 2, End: false}
+		newEvent := event.Event{EventID: "3", Seq: 2, End: false}
 
 		tmpMockTime := &MockTime{mockTime.now.Add(time.Second)}
 
@@ -730,7 +745,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventStateTableNextPK: 1,
 			},
 			canGetNow: tmpMockTime,
-			event:     event.Event{MessageID: "1", Seq: 1, End: false},
+			event:     event.Event{EventID: "1", Seq: 1, End: false},
 			wantEventGroupState: EventGroupStateDB{
 				Amount:   1,
 				State:    state.Pending,
@@ -749,7 +764,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventStateTableNextPK: 1,
 			},
 			canGetNow: tmpMockTime,
-			event:     event.Event{MessageID: "1", Seq: 1, End: true},
+			event:     event.Event{EventID: "1", Seq: 1, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount:   1,
 				State:    state.Pending,
@@ -790,15 +805,15 @@ func TestUpdateEventGroupState(t *testing.T) {
 		}
 
 		eventGroup := event_group.EventGroup{
-			Events: []event.Event{{MessageID: "1", Seq: 1, End: true}},
+			Events: []event.Event{{EventID: "1", Seq: 1, End: true}},
 			State:  state.Pending,
 			Retry:  0,
 		}
 
-		wantErr := EventStateNotFoundError{}
+		wantErr := ErrNotFound
 
 		err := memoryRepo.UpdateEventGroupState(context.Background(), eventGroup, mockTime)
-		if reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
+		if !errors.Is(err, wantErr) {
 			t.Fatalf("期望类型 %T, 实际类型 %T", wantErr, err)
 		}
 	})
@@ -865,8 +880,8 @@ func TestUpdateEventGroupState(t *testing.T) {
 	}
 }
 
-// {Identifier:{QueueID:0 GroupName:} Amount:1 State:Pending Retry:0 End:true EndSeq:1 UpdateAt:2026-12-14 12:46:27.184582795 +0800 CST m=+1.005331535},
-// {Identifier:{QueueID:0 GroupName:} Amount:1 State:Pending Retry:0 End:true EndSeq:0 UpdateAt:2026-12-14 12:46:27.184582795 +0800 CST m=+1.005331535}
+// {EventGroupID:{QueueID:0 GroupName:} Amount:1 State:Pending Retry:0 End:true EndSeq:1 UpdateAt:2026-12-14 12:46:27.184582795 +0800 CST m=+1.005331535},
+// {EventGroupID:{QueueID:0 GroupName:} Amount:1 State:Pending Retry:0 End:true EndSeq:0 UpdateAt:2026-12-14 12:46:27.184582795 +0800 CST m=+1.005331535}
 
 func TestGetEventGroup(t *testing.T) {
 	t.Run("事件组不存在", func(t *testing.T) {
@@ -876,9 +891,9 @@ func TestGetEventGroup(t *testing.T) {
 			eventTableNextPK:      1,
 			eventStateTableNextPK: 1,
 		}
-		_, err := memoryRepo.GetEventGroup(context.Background(), identifier.Identifier{})
-		wantErr := EventStateNotFoundError{}
-		if reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
+		_, err := memoryRepo.GetEventGroup(context.Background(), event_group_id.EventGroupID{})
+		wantErr := ErrNotFound
+		if !errors.Is(err, wantErr) {
 			t.Fatalf("期望%T, 实际%T", wantErr, err)
 		}
 	})
@@ -917,8 +932,8 @@ func TestGetEventGroup(t *testing.T) {
 			},
 			want: event_group.EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Pending,
 				Retry: 0,
@@ -948,7 +963,7 @@ func TestGetEventGroup(t *testing.T) {
 			},
 			want: event_group.EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
+					{EventID: "1", Seq: 1, End: false},
 				},
 				State: state.Pending,
 				Retry: 0,
@@ -978,7 +993,7 @@ func TestGetEventGroup(t *testing.T) {
 			},
 			want: event_group.EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 2, End: true},
+					{EventID: "1", Seq: 2, End: true},
 				},
 				State: state.Pending,
 				Retry: 0,
@@ -1008,7 +1023,7 @@ func TestGetEventGroup(t *testing.T) {
 			},
 			want: event_group.EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
+					{EventID: "1", Seq: 1, End: false},
 				},
 				State: state.Dead,
 				Retry: 0,
@@ -1020,7 +1035,7 @@ func TestGetEventGroup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := tt.memoryRepo.GetEventGroup(
 				context.Background(),
-				identifier.Identifier{},
+				event_group_id.EventGroupID{},
 			)
 			if err != nil {
 				t.Fatalf("期望没有错误, 实际错误是%+v", err)
@@ -1051,9 +1066,9 @@ func TestEnableEventTimer(t *testing.T) {
 			leSeq: 1,
 			want: map[PK]EventTimeoutDB{
 				PK(1): {
-					Identifier: identifier.Identifier{},
-					Seq:        1,
-					Timeout:    config.Permanent,
+					EventGroupID: event_group_id.EventGroupID{},
+					Seq:          1,
+					Timeout:      config.Permanent,
 				},
 			},
 		},
@@ -1062,14 +1077,14 @@ func TestEnableEventTimer(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTimeoutTable: map[PK]EventTimeoutDB{
 					PK(1): {
-						Identifier: identifier.Identifier{},
-						Seq:        2,
-						Timeout:    config.Permanent,
+						EventGroupID: event_group_id.EventGroupID{},
+						Seq:          2,
+						Timeout:      config.Permanent,
 					},
 					PK(2): {
-						Identifier: identifier.Identifier{},
-						Seq:        5,
-						Timeout:    config.Permanent,
+						EventGroupID: event_group_id.EventGroupID{},
+						Seq:          5,
+						Timeout:      config.Permanent,
 					},
 				},
 				eventTimeoutTableNextPK: 3,
@@ -1077,24 +1092,24 @@ func TestEnableEventTimer(t *testing.T) {
 			leSeq: 3,
 			want: map[PK]EventTimeoutDB{
 				PK(1): {
-					Identifier: identifier.Identifier{},
-					Seq:        2,
-					Timeout:    config.Permanent,
+					EventGroupID: event_group_id.EventGroupID{},
+					Seq:          2,
+					Timeout:      config.Permanent,
 				},
 				PK(2): {
-					Identifier: identifier.Identifier{},
-					Seq:        5,
-					Timeout:    config.Permanent,
+					EventGroupID: event_group_id.EventGroupID{},
+					Seq:          5,
+					Timeout:      config.Permanent,
 				},
 				PK(3): {
-					Identifier: identifier.Identifier{},
-					Seq:        1,
-					Timeout:    mockTime.Now().Add(unreachedTimeout),
+					EventGroupID: event_group_id.EventGroupID{},
+					Seq:          1,
+					Timeout:      mockTime.Now().Add(unreachedTimeout),
 				},
 				PK(4): {
-					Identifier: identifier.Identifier{},
-					Seq:        3,
-					Timeout:    config.Permanent,
+					EventGroupID: event_group_id.EventGroupID{},
+					Seq:          3,
+					Timeout:      config.Permanent,
 				},
 			},
 		},
@@ -1102,7 +1117,7 @@ func TestEnableEventTimer(t *testing.T) {
 
 	equal := func(want, got EventTimeoutDB) bool {
 		t.Helper()
-		return want.Identifier == got.Identifier &&
+		return want.EventGroupID == got.EventGroupID &&
 			want.Seq == got.Seq &&
 			want.Timeout.Equal(got.Timeout)
 	}
@@ -1111,7 +1126,7 @@ func TestEnableEventTimer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if err := tt.memoryRepo.EnableEventTimer(
 				context.Background(),
-				identifier.Identifier{},
+				event_group_id.EventGroupID{},
 				mockTime,
 				tt.leSeq,
 				unreachedTimeout,
@@ -1144,11 +1159,11 @@ func TestGetEventGroupsWhichUnreachedTimeout(t *testing.T) {
 			},
 			eventTimeoutTableNextPK: 2,
 		}
-		wantErr := EventStateNotFoundError{}
+		wantErr := ErrNotFound
 		if _, err := memoryRepo.GetEventGroupsWhichUnreachedTimeout(
 			context.Background(),
 			mockTime,
-		); reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
+		); !errors.Is(err, wantErr) {
 			t.Fatalf("期望错误是%T, 实际错误是%T", wantErr, err)
 		}
 	})
@@ -1172,11 +1187,11 @@ func TestGetEventGroupsWhichUnreachedTimeout(t *testing.T) {
 			eventStateTableNextPK:   2,
 			eventTimeoutTableNextPK: 4,
 		}
-		wantErr := NoEventGroupAvailableError{}
+		wantErr := ErrUnavailable
 		if got, err := memoryRepo.GetEventGroupsWhichUnreachedTimeout(
 			context.Background(),
 			mockTime,
-		); reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
+		); !errors.Is(err, wantErr) {
 			t.Fatalf("期望错误是%T, 实际错误是%T", wantErr, err)
 		} else if len(got) > 0 {
 			t.Fatalf("期望没有找到符合的事件组, 实际找到了%+v", got)
@@ -1190,11 +1205,11 @@ func TestGetEventGroupsWhichUnreachedTimeout(t *testing.T) {
 			},
 			eventTimeoutTableNextPK: 2,
 		}
-		wantErr := NoEventGroupAvailableError{}
+		wantErr := ErrUnavailable
 		if got, err := memoryRepo.GetEventGroupsWhichUnreachedTimeout(
 			context.Background(),
 			mockTime,
-		); reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
+		); !errors.Is(err, wantErr) {
 			t.Fatalf("期望错误是%T, 实际错误是%T", wantErr, err)
 		} else if len(got) > 0 {
 			t.Fatalf("期望没有找到符合的事件组, 实际找到了%+v", got)
@@ -1290,12 +1305,12 @@ func TestGetEventGroupsWhichPendingTimeout(t *testing.T) {
 
 	for _, tt := range test {
 		t.Run(tt.name, func(t *testing.T) {
-			wantErr := NoEventGroupAvailableError{}
+			wantErr := ErrUnavailable
 			if got, err := tt.memoryRepo.GetEventGroupsWhichPendingTimeout(
 				context.Background(),
 				mockTime,
 				pendingTimeout,
-			); reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
+			); !errors.Is(err, wantErr) {
 				t.Fatalf("期望错误是%T, 实际错误是%T", wantErr, err)
 			} else if len(got) > 0 {
 				t.Fatalf("期望没有找到符合的事件组, 实际找到了%+v", got)
@@ -1336,7 +1351,7 @@ func TestGetEventGroupsWhichPendingTimeout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			wantElem, _ := tt.memoryRepo.GetEventGroup(
 				context.Background(),
-				identifier.Identifier{},
+				event_group_id.EventGroupID{},
 			)
 			want := []event_group.EventGroup{wantElem}
 
@@ -1396,12 +1411,12 @@ func TestGetEventGroupsWhichProcessingTimeout(t *testing.T) {
 
 	for _, tt := range test {
 		t.Run(tt.name, func(t *testing.T) {
-			wantErr := NoEventGroupAvailableError{}
+			wantErr := ErrUnavailable
 			if got, err := tt.memoryRepo.GetEventGroupsWhichProcessingTimeout(
 				context.Background(),
 				mockTime,
 				processingTimeout,
-			); reflect.TypeOf(err) != reflect.TypeOf(wantErr) {
+			); !errors.Is(err, wantErr) {
 				t.Fatalf("期望错误是%T, 实际错误是%T", wantErr, err)
 			} else if len(got) > 0 {
 				t.Fatalf("期望没有找到符合的事件组, 实际找到了%+v", got)
@@ -1422,16 +1437,16 @@ func TestCleanUpTimeoutTable(t *testing.T) {
 				PK(1): {Seq: 1, Timeout: overdue},
 				PK(2): {Seq: 2, Timeout: notOverdue},
 				PK(3): {
-					Identifier: identifier.Identifier{QueueID: 1, GroupName: "1"},
-					Seq:        1,
-					Timeout:    overdue,
+					EventGroupID: event_group_id.EventGroupID{QueueID: 1, GroupName: "1"},
+					Seq:          1,
+					Timeout:      overdue,
 				},
 			},
 		}
 
 		if err := memoryRepo.CleanUpTimeoutTable(
 			context.Background(),
-			identifier.Identifier{},
+			event_group_id.EventGroupID{},
 			0,
 		); err != nil {
 			t.Fatalf("期望没有错误, 实际错误是%+v", err)

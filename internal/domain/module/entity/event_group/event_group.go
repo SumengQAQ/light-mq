@@ -2,9 +2,10 @@ package event_group
 
 import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
+	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
 // EventGroup 作为 Event 的聚合根
@@ -13,26 +14,31 @@ import (
 // 因为直到截止消息到达之前也没啥需要保护的不变量（除非是Pending超时才走聚合根），只要保证不绕过聚合根直接删除之类的就行了
 // 而且如果每次写都需要加载全部，也太浪费了而且没必要
 type EventGroup struct {
-	identifier.Identifier
+	event_group_id.EventGroupID
 	Events []event.Event
 	state.State
 	Retry int
 }
 
 func NewEventGroup(
-	identifier identifier.Identifier,
+	eventGroupId event_group_id.EventGroupID,
 	events []event.Event,
 	state state.State,
 	retry int,
 ) (EventGroup, error) {
+	const Op = "NewEventGroup"
 	if len(events) == 0 {
-		return EventGroup{}, ErrNoEventsInGroup{identifier}
+		return EventGroup{}, fault.OpError{
+			Op:    Op,
+			Err:   ErrNoEventsInEventGroup,
+			Retry: fault.RetryForbidden,
+		}
 	}
 	return EventGroup{
-		Identifier: identifier,
-		Events:     events,
-		State:      state,
-		Retry:      retry,
+		EventGroupID: eventGroupId,
+		Events:       events,
+		State:        state,
+		Retry:        retry,
 	}, nil
 }
 

@@ -3,17 +3,18 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"fmt"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
+	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
 type PK int
@@ -62,6 +63,7 @@ func NewMemoryRepo() *MemoryRepo {
 // 对于内存资源库的实现不变，变的只是应用服务层
 
 func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.QueueID) (event_group.EventGroup, error) {
+	const Op = "FindClaimableGroup"
 	var pk PK
 
 	for k, v := range m.eventGroupStateTable {
@@ -83,14 +85,18 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.Queue
 	// 虽然没找到事件并不算异常情况，但是还是要和正常找到区分开才行
 	if pk == 0 {
 		// 虽然暂时没有可以被读取的事件组不是异常情况，但是要让上面知道才行，否则一看返回nil还以为可以继续执行呢
-		return event_group.EventGroup{}, NoEventGroupAvailableError{}
+		return event_group.EventGroup{}, fault.OpError{
+			Op:    Op,
+			Err:   ErrUnavailable,
+			Retry: fault.RetryAllowed,
+		}
 	}
 
 	eventStateDB := m.eventGroupStateTable[pk]
 
 	eventDBs := make([]EventDB, 0, eventStateDB.Amount)
 	for _, eventDB := range m.eventTable {
-		if eventDB.Identifier == eventStateDB.Identifier {
+		if eventDB.EventGroupID == eventStateDB.EventGroupID {
 			eventDBs = append(eventDBs, eventDB)
 		}
 	}
@@ -106,23 +112,28 @@ func (m *MemoryRepo) AddNewEvent(
 	event event.Event,
 	time port.Time,
 ) error {
-	// MessageID 是唯一键，写入不了的话，肯定等着Pending超时直接进死信
+	const Op = "AddNewEvent"
+	// EventID 是唯一键，写入不了的话，肯定等着Pending超时直接进死信
 	for _, eventDB := range m.eventTable {
-		if eventDB.MessageID == event.MessageID {
-			return UniqueKeyConflictError{
-				Table: "event",
-				UK:    fmt.Sprintf("message_id: %s", eventDB.MessageID),
+		if eventDB.MessageID == event.EventID {
+			return fault.OpError{
+				Op:    Op,
+				Err:   ErrConflict,
+				Retry: fault.RetryForbidden,
 			}
 		}
-		if eventDB.Identifier == event.Identifier && eventDB.Seq == event.Seq {
-			return UniqueKeyConflictError{
-				Table: "event",
-				UK: fmt.Sprintf(
-					"queue_id: %d, group_name: %s, seq: %d",
-					eventDB.QueueID,
-					eventDB.GroupName,
-					eventDB.Seq,
-				),
+		if eventDB.EventGroupID == event.EventGroupID && eventDB.Seq == event.Seq {
+			if slices.Equal(eventDB.Payload, event.Payload) && eventDB.End == event.End {
+				return fault.OpError{
+					Op:    Op,
+					Err:   ErrAlreadyExists,
+					Retry: fault.RetryForbidden,
+				}
+			}
+			return fault.OpError{
+				Op:    Op,
+				Err:   ErrConflict,
+				Retry: fault.RetryForbidden,
 			}
 		}
 	}
@@ -130,7 +141,7 @@ func (m *MemoryRepo) AddNewEvent(
 	var originalState *EventGroupStateDB
 	originalPK := PK(0)
 	for pk, x := range m.eventGroupStateTable {
-		if x.Identifier == event.Identifier {
+		if x.EventGroupID == event.EventGroupID {
 			originalState = new(x)
 			originalPK = pk
 		}
@@ -143,15 +154,17 @@ func (m *MemoryRepo) AddNewEvent(
 			// 考虑过使用 error.Join，但是这样的话函数可能会返回单个异常（UniqueKeyConflictError）也可能会返回多个异常，会增加调用的难度
 
 			if event.End == true {
-				return DuplicateEndEventError{
-					Identifier: originalState.Identifier,
+				return fault.OpError{
+					Op:    Op,
+					Err:   event_group.ErrDuplicateEndEvent,
+					Retry: fault.RetryForbidden,
 				}
 			}
 			if event.Seq > originalState.EndSeq {
-				return EventSeqOverflowError{
-					Identifier: originalState.Identifier,
-					EndSeq:     originalState.EndSeq,
-					NewSeq:     event.Seq,
+				return fault.OpError{
+					Op:    Op,
+					Err:   event_group.ErrEventSeqExceedsEnd,
+					Retry: fault.RetryForbidden,
 				}
 			}
 
@@ -174,7 +187,7 @@ func (m *MemoryRepo) AddNewEvent(
 			// NOTE 移除大于截止事件 Seq 的全部事件（相同序号已被唯一键挡住）
 			var pks []PK
 			for pk, eventDB := range m.eventTable {
-				if eventDB.Identifier == event.Identifier &&
+				if eventDB.EventGroupID == event.EventGroupID &&
 					eventDB.Seq > event.Seq {
 					pks = append(pks, pk)
 				}
@@ -207,7 +220,7 @@ func (m *MemoryRepo) AddNewEvent(
 	}
 
 	m.eventGroupStateTable[m.eventStateTableNextPK] = EventGroupStateDB{
-		Identifier: identifier.Identifier{
+		EventGroupID: event_group_id.EventGroupID{
 			QueueID:   event.QueueID,
 			GroupName: event.GroupName,
 		},
@@ -229,18 +242,23 @@ func (m *MemoryRepo) UpdateEventGroupState(
 	eventGroup event_group.EventGroup,
 	timeAbstract port.Time,
 ) error {
+	const Op = "UpdateEventGroupState"
 	// FACT 能走到这里的都经过 domain.EventGroup.ApplyResult 了，而且是拿着锁的，所以理论上没问题，这个 error 对应的只是 ctx
 	// 而且不会去检查事件组内事件和数据库是否一致，因为走到这里的事件组都是已经集齐的了，事件组内事件不会有任何更改
 	// 因为并没有检查事件表，所以其实事件表内没有这一组事件，状态也是可以更新成功的，但是这种情况并不会发生（不过在测试中有所体现）
 	// 除了 domain.EventGroup.ApplyResult 外，还可能是从 MarkProcessing/Dead 来的
 	originalPK := PK(0)
 	for pk, x := range m.eventGroupStateTable {
-		if x.Identifier == eventGroup.Identifier {
+		if x.EventGroupID == eventGroup.EventGroupID {
 			originalPK = pk
 		}
 	}
 	if originalPK == 0 {
-		return EventStateNotFoundError{Identifier: eventGroup.Identifier}
+		return fault.OpError{
+			Op:    Op,
+			Err:   ErrNotFound,
+			Retry: fault.RetryForbidden,
+		}
 	}
 	_, eventGroupStateDB := deconstructEventGroup(eventGroup)
 	eventGroupStateDB.UpdateAt = timeAbstract.Now()
@@ -250,22 +268,27 @@ func (m *MemoryRepo) UpdateEventGroupState(
 
 func (m *MemoryRepo) GetEventGroup(
 	ctx context.Context,
-	identifier identifier.Identifier,
+	identifier event_group_id.EventGroupID,
 ) (event_group.EventGroup, error) {
+	const Op = "GetEventGroup"
 	var eventGroupStateDB *EventGroupStateDB
 	for _, stateDB := range m.eventGroupStateTable {
-		if stateDB.Identifier == identifier {
+		if stateDB.EventGroupID == identifier {
 			eventGroupStateDB = new(stateDB)
 			break
 		}
 	}
 	if eventGroupStateDB == nil {
-		return event_group.EventGroup{}, EventStateNotFoundError{Identifier: identifier}
+		return event_group.EventGroup{}, fault.OpError{
+			Op:    Op,
+			Err:   ErrNotFound,
+			Retry: fault.RetryForbidden,
+		}
 	}
 
 	eventDBs := make([]EventDB, 0, eventGroupStateDB.Amount)
 	for _, eventDB := range m.eventTable {
-		if eventDB.Identifier == identifier {
+		if eventDB.EventGroupID == identifier {
 			eventDBs = append(eventDBs, eventDB)
 		}
 	}
@@ -277,22 +300,27 @@ func (m *MemoryRepo) GetEventGroup(
 // 如果因为意外出现了想要对终态再次处理返回结果的情况，不需要读出来之后再让聚合根拒绝状态转移了，直接不读终态即可
 func (m *MemoryRepo) GetEventGroupWithoutTerminal(
 	ctx context.Context,
-	identifier identifier.Identifier,
+	identifier event_group_id.EventGroupID,
 ) (event_group.EventGroup, error) {
+	const Op = "GetEventGroupWithoutTerminal"
 	var eventGroupStateDB *EventGroupStateDB
 	for _, stateDB := range m.eventGroupStateTable {
-		if stateDB.Identifier == identifier && !stateDB.State.IsTerminal() {
+		if stateDB.EventGroupID == identifier && !stateDB.State.IsTerminal() {
 			eventGroupStateDB = new(stateDB)
 			break
 		}
 	}
 	if eventGroupStateDB == nil {
-		return event_group.EventGroup{}, EventStateNotFoundError{Identifier: identifier}
+		return event_group.EventGroup{}, fault.OpError{
+			Op:    Op,
+			Err:   ErrUnavailable,
+			Retry: fault.RetryAllowed,
+		}
 	}
 
 	eventDBs := make([]EventDB, 0, eventGroupStateDB.Amount)
 	for _, eventDB := range m.eventTable {
-		if eventDB.Identifier == identifier {
+		if eventDB.EventGroupID == identifier {
 			eventDBs = append(eventDBs, eventDB)
 		}
 	}
@@ -303,7 +331,7 @@ func (m *MemoryRepo) GetEventGroupWithoutTerminal(
 // EnableEventTimer 接在 AddNewEvent 后面
 func (m *MemoryRepo) EnableEventTimer(
 	ctx context.Context,
-	identifier identifier.Identifier,
+	identifier event_group_id.EventGroupID,
 	timeAbstract port.Time,
 	leSeq int,
 	unreachedTimeout time.Duration,
@@ -312,7 +340,7 @@ func (m *MemoryRepo) EnableEventTimer(
 
 	alreadyTimer := map[int]PK{}
 	for pk, eventTimeoutDB := range m.eventTimeoutTable {
-		if eventTimeoutDB.Identifier == identifier {
+		if eventTimeoutDB.EventGroupID == identifier {
 			alreadyTimer[eventTimeoutDB.Seq] = pk
 		}
 	}
@@ -322,9 +350,9 @@ func (m *MemoryRepo) EnableEventTimer(
 			continue
 		}
 		m.eventTimeoutTable[m.eventTimeoutTableNextPK] = EventTimeoutDB{
-			Identifier: identifier,
-			Seq:        seq,
-			Timeout:    now.Add(unreachedTimeout),
+			EventGroupID: identifier,
+			Seq:          seq,
+			Timeout:      now.Add(unreachedTimeout),
 		}
 		m.eventTimeoutTableNextPK++
 	}
@@ -335,9 +363,9 @@ func (m *MemoryRepo) EnableEventTimer(
 		m.eventTimeoutTable[pk] = tmp
 	} else {
 		m.eventTimeoutTable[m.eventTimeoutTableNextPK] = EventTimeoutDB{
-			Identifier: identifier,
-			Seq:        leSeq,
-			Timeout:    config.Permanent,
+			EventGroupID: identifier,
+			Seq:          leSeq,
+			Timeout:      config.Permanent,
 		}
 		m.eventTimeoutTableNextPK++
 	}
@@ -349,13 +377,14 @@ func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(
 	ctx context.Context,
 	timeAbstract port.Time,
 ) ([]event_group.EventGroup, error) {
+	const Op = "GetEventGroupsWhichUnreachedTimeout"
 	// 可以直接检索的时候申请 EventGroupStateDB 的排他锁一步到位吗？
 	// 好像也不是不行，但是SQL一定会很难写……
-	identifierWithTimeout := make(map[identifier.Identifier]struct{})
+	identifierWithTimeout := make(map[event_group_id.EventGroupID]struct{})
 	now := timeAbstract.Now()
 	for _, eventTimeoutDB := range m.eventTimeoutTable {
 		if eventTimeoutDB.Timeout != config.Permanent && eventTimeoutDB.Timeout.Before(now) {
-			identifierWithTimeout[eventTimeoutDB.Identifier] = struct{}{}
+			identifierWithTimeout[eventTimeoutDB.EventGroupID] = struct{}{}
 		}
 	}
 
@@ -374,7 +403,11 @@ func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(
 	}
 
 	if len(eventGroups) == 0 {
-		return nil, NoEventGroupAvailableError{}
+		return nil, fault.OpError{
+			Op:    Op,
+			Err:   ErrUnavailable,
+			Retry: fault.RetryAllowed,
+		}
 	}
 
 	// 直接跟上 UnreachedTimeout + UpdateEventGroupState
@@ -386,6 +419,7 @@ func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 	timeAbstract port.Time,
 	timeout time.Duration,
 ) ([]event_group.EventGroup, error) {
+	const Op = "GetEventGroupsWhichPendingTimeout"
 	var eventGroups []event_group.EventGroup
 	now := timeAbstract.Now()
 
@@ -393,7 +427,7 @@ func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 		timedOut := eventGroupStateDB.State == state.Pending && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
 		collected := eventGroupStateDB.End && eventGroupStateDB.Amount == eventGroupStateDB.EndSeq
 		if timedOut && !collected {
-			if eventGroup, err := m.GetEventGroup(ctx, eventGroupStateDB.Identifier); err != nil {
+			if eventGroup, err := m.GetEventGroup(ctx, eventGroupStateDB.EventGroupID); err != nil {
 				return nil, err
 			} else {
 				eventGroups = append(eventGroups, eventGroup)
@@ -402,7 +436,11 @@ func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 	}
 
 	if len(eventGroups) == 0 {
-		return nil, NoEventGroupAvailableError{}
+		return nil, fault.OpError{
+			Op:    Op,
+			Err:   ErrUnavailable,
+			Retry: fault.RetryAllowed,
+		}
 	}
 
 	// 因为检索的时候已经携带了条件，故无需经过聚合根方法的检验
@@ -415,13 +453,14 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 	timeAbstract port.Time,
 	timeout time.Duration,
 ) ([]event_group.EventGroup, error) {
+	const Op = "GetEventGroupsWhichProcessingTimeout"
 	var eventGroups []event_group.EventGroup
 	now := timeAbstract.Now()
 
 	for _, eventGroupStateDB := range m.eventGroupStateTable {
 		timedOut := eventGroupStateDB.State == state.Processing && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
 		if timedOut {
-			if eventGroup, err := m.GetEventGroup(ctx, eventGroupStateDB.Identifier); err != nil {
+			if eventGroup, err := m.GetEventGroup(ctx, eventGroupStateDB.EventGroupID); err != nil {
 				return nil, err
 			} else {
 				eventGroups = append(eventGroups, eventGroup)
@@ -430,7 +469,11 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 	}
 
 	if len(eventGroups) == 0 {
-		return nil, NoEventGroupAvailableError{}
+		return nil, fault.OpError{
+			Op:    Op,
+			Err:   ErrUnavailable,
+			Retry: fault.RetryAllowed,
+		}
 	}
 
 	// 因为检索的时候已经携带了条件，故无需经过聚合根方法的检验
@@ -440,12 +483,12 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 
 func (m *MemoryRepo) CleanUpTimeoutTable(
 	ctx context.Context,
-	identifier identifier.Identifier,
+	identifier event_group_id.EventGroupID,
 	gtSeq int,
 ) error {
 	var pks []PK
 	for pk, eventTimeoutDB := range m.eventTimeoutTable {
-		if eventTimeoutDB.Identifier == identifier {
+		if eventTimeoutDB.EventGroupID == identifier {
 			if eventTimeoutDB.Seq > gtSeq {
 				pks = append(pks, pk)
 			}

@@ -7,7 +7,7 @@ import (
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
 )
@@ -33,17 +33,17 @@ func (m MySQLRepo) UpdateEventGroupState(ctx context.Context, eventGroup event_g
 	panic("implement me")
 }
 
-func (m MySQLRepo) GetEventGroup(ctx context.Context, identifier identifier.Identifier) (event_group.EventGroup, error) {
+func (m MySQLRepo) GetEventGroup(ctx context.Context, identifier event_group_id.EventGroupID) (event_group.EventGroup, error) {
 	// TODO implement me
 	panic("implement me")
 }
 
-func (m MySQLRepo) GetEventGroupWithoutTerminal(ctx context.Context, identifier identifier.Identifier) (event_group.EventGroup, error) {
+func (m MySQLRepo) GetEventGroupWithoutTerminal(ctx context.Context, identifier event_group_id.EventGroupID) (event_group.EventGroup, error) {
 	// TODO implement me
 	panic("implement me")
 }
 
-func (m MySQLRepo) EnableEventTimer(ctx context.Context, identifier identifier.Identifier, timeAbstract port.Time, leSeq int, timeout time.Duration) error {
+func (m MySQLRepo) EnableEventTimer(ctx context.Context, identifier event_group_id.EventGroupID, timeAbstract port.Time, leSeq int, timeout time.Duration) error {
 	// TODO implement me
 	panic("implement me")
 }
@@ -63,7 +63,7 @@ func (m MySQLRepo) GetEventGroupsWhichProcessingTimeout(ctx context.Context, tim
 	panic("implement me")
 }
 
-func (m MySQLRepo) CleanUpTimeoutTable(ctx context.Context, identifier identifier.Identifier, gtSeq int) error {
+func (m MySQLRepo) CleanUpTimeoutTable(ctx context.Context, identifier event_group_id.EventGroupID, gtSeq int) error {
 	// TODO implement me
 	panic("implement me")
 }

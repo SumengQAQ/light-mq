@@ -1,13 +1,20 @@
 package event_group
 
 import (
-	"fmt"
-
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"errors"
 )
 
-type ErrNoEventsInGroup struct{ identifier.Identifier }
+var (
+	ErrNoEventsInEventGroup = errors.New("no events in event group")
+	ErrDuplicateEndEvent    = errors.New("duplicate end event")
+	ErrEventSeqExceedsEnd   = errors.New("event sequence exceeds end sequence")
+)
 
-func (n ErrNoEventsInGroup) Error() string {
-	return fmt.Sprintf("there is no events in event group, identifier: %v", n.Identifier)
-}
+var (
+	ErrNotFound      = errors.New("not found")
+	ErrAlreadyExists = errors.New("already exists")
+	ErrInvalidState  = errors.New("invalid state")
+	ErrConflict      = errors.New("conflict")
+	ErrTimeout       = errors.New("timeout")
+	ErrUnavailable   = errors.New("unavailable")
+)

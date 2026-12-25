@@ -7,7 +7,7 @@ import (
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
 
@@ -24,10 +24,13 @@ type Repository interface {
 		eventGroup event_group.EventGroup,
 		timeAbstract Time,
 	) error
-	GetEventGroup(ctx context.Context, identifier identifier.Identifier) (event_group.EventGroup, error)
+	GetEventGroup(
+		ctx context.Context,
+		eventGroupID event_group_id.EventGroupID,
+	) (event_group.EventGroup, error)
 	GetEventGroupWithoutTerminal(
 		ctx context.Context,
-		identifier identifier.Identifier,
+		eventGroupID event_group_id.EventGroupID,
 	) (event_group.EventGroup, error)
 	// NOTE 因为目前理论上不需要条件更新了……所以好像也不需要这些方法了，让领域服务去得到最新状态之后直接更新即可
 	// MarkProcessing(ctx context.Context, queueID QueueID, groupName GroupName) error
@@ -37,7 +40,7 @@ type Repository interface {
 
 	EnableEventTimer(
 		ctx context.Context,
-		identifier identifier.Identifier,
+		eventGroupID event_group_id.EventGroupID,
 		timeAbstract Time,
 		leSeq int,
 		timeout time.Duration,
@@ -58,7 +61,7 @@ type Repository interface {
 	) ([]event_group.EventGroup, error)
 	CleanUpTimeoutTable(
 		ctx context.Context,
-		identifier identifier.Identifier,
+		eventGroupID event_group_id.EventGroupID,
 		gtSeq int,
 	) error
 }

@@ -1,5 +1,7 @@
 package state
 
+import "github.com/SumengQAQ/light-mq/internal/fault"
+
 //go:generate go tool stringer -type=State -trimprefix=State
 type State uint8
 
@@ -42,8 +44,13 @@ func (s State) IsTerminal() bool {
 }
 
 func (s State) CanTransferTo(to State) error {
+	const Op = "CanTransferTo"
 	if TransitionMatrix[s][to] {
 		return nil
 	}
-	return ErrStateTransfer{From: s, To: to}
+	return fault.OpError{
+		Op:    Op,
+		Err:   ErrInvalidStateTransition,
+		Retry: fault.RetryForbidden,
+	}
 }

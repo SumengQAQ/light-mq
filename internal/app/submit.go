@@ -2,11 +2,11 @@ package app
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"time"
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
 )
@@ -20,20 +20,25 @@ type EventService struct {
 
 func (s *EventService) AddEvent(
 	ctx context.Context,
-	messageID types.MessageID,
-	identifier identifier.Identifier,
+	eventID types.EventID,
+	identifier event_group_id.EventGroupID,
 	seq int,
 	end bool,
 	payload []byte,
 	unreachedTimeout time.Duration,
-) error {
-	newEvent, err := event.NewEvent(messageID, identifier, seq, end, payload)
+) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("AddEvent: %w", err)
+		}
+	}()
+
+	newEvent, err := event.NewEvent(eventID, identifier, seq, end, payload)
 	if err != nil {
-		// TODO 应用服务层的错误还没有写好
 		return err
 	}
 
-	if err := s.txManager.WithinTransaction(
+	return s.txManager.WithinTransaction(
 		ctx,
 		s.repo,
 		func(ctx context.Context, repo port.Repository) error {
@@ -45,7 +50,6 @@ func (s *EventService) AddEvent(
 			// WARN 说实在的，这里还是可能会出现一个比截止序号大的事件导致整租超时的可能
 			// 这里没有完全消除这种微小的竞态条件，但是发生这种情况是使用者的问题
 			err = repo.EnableEventTimer(
-
 				ctx,
 				identifier,
 				s.timeAbstract,
@@ -60,23 +64,5 @@ func (s *EventService) AddEvent(
 			}
 			return err
 		},
-	); err != nil {
-		switch {
-		// 除了这两个错误（可能还有别的，目前没考虑到）以外，其余的错误都是不可重试的
-		case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
-			return EventServiceError{
-				retryAble: true,
-				Msg:       err.Error(),
-				Err:       err,
-			}
-		default:
-			return EventServiceError{
-				retryAble: false,
-				Msg:       err.Error(),
-				Err:       err,
-			}
-		}
-	}
-
-	return nil
+	)
 }

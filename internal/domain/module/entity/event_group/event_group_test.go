@@ -1,12 +1,12 @@
 package event_group
 
 import (
-	"reflect"
+	"errors"
 	"regexp"
 	"testing"
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
@@ -81,7 +81,7 @@ func TestCanClaim(t *testing.T) {
 		{
 			name: "没有事件，直接失败",
 			eventGroup: EventGroup{
-				Identifier: identifier.Identifier{
+				EventGroupID: event_group_id.EventGroupID{
 					QueueID:   1,
 					GroupName: "test_123",
 				},
@@ -92,7 +92,7 @@ func TestCanClaim(t *testing.T) {
 		{
 			name: "此队列有匹配规则，期望匹配成功",
 			eventGroup: EventGroup{
-				Identifier: identifier.Identifier{
+				EventGroupID: event_group_id.EventGroupID{
 					QueueID:   1,
 					GroupName: "test_123",
 				},
@@ -104,7 +104,7 @@ func TestCanClaim(t *testing.T) {
 		{
 			name: "此队列有匹配规则，期望匹配失败",
 			eventGroup: EventGroup{
-				Identifier: identifier.Identifier{
+				EventGroupID: event_group_id.EventGroupID{
 					QueueID:   1,
 					GroupName: "example_123",
 				},
@@ -116,7 +116,7 @@ func TestCanClaim(t *testing.T) {
 		{
 			name: "此队列无匹配规则，期望匹配失败",
 			eventGroup: EventGroup{
-				Identifier: identifier.Identifier{
+				EventGroupID: event_group_id.EventGroupID{
 					QueueID:   1,
 					GroupName: "test_123",
 				},
@@ -174,7 +174,7 @@ func TestMarkProcessing(t *testing.T) {
 				},
 				State: state.Processing,
 			},
-			err: state.ErrStateTransfer{},
+			err: state.ErrInvalidStateTransition,
 		},
 		{
 			name: "Success",
@@ -185,7 +185,7 @@ func TestMarkProcessing(t *testing.T) {
 				},
 				State: state.Success,
 			},
-			err: state.ErrStateTransfer{},
+			err: state.ErrInvalidStateTransition,
 		},
 		{
 			name: "Dead",
@@ -196,14 +196,14 @@ func TestMarkProcessing(t *testing.T) {
 				},
 				State: state.Dead,
 			},
-			err: state.ErrStateTransfer{},
+			err: state.ErrInvalidStateTransition,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := tt.eventGroup.MarkProcessing()
-			if reflect.TypeOf(err) != reflect.TypeOf(tt.err) {
+			if !errors.Is(err, tt.err) {
 				t.Fatalf("期望类型 %T, 实际类型 %T", tt.err, err)
 			}
 			if err != nil {
@@ -232,8 +232,8 @@ func TestApplyResult(t *testing.T) {
 			name: "成功转入Success",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Processing,
 				Retry: 1,
@@ -245,8 +245,8 @@ func TestApplyResult(t *testing.T) {
 			name: "失败转入Failed",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Processing,
 				Retry: 0,
@@ -258,8 +258,8 @@ func TestApplyResult(t *testing.T) {
 			name: "失败转入Dead",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Processing,
 				Retry: 1,
@@ -271,79 +271,79 @@ func TestApplyResult(t *testing.T) {
 			name: "Success不能转为Failed",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Success,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{err: state.ErrStateTransfer{}},
+			want:    want{err: state.ErrInvalidStateTransition},
 		},
 		{
 			name: "Success不能转为Dead",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Success,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{err: state.ErrStateTransfer{}},
+			want:    want{err: state.ErrInvalidStateTransition},
 		},
 		{
 			name: "Dead不能转为Failed",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Dead,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{err: state.ErrStateTransfer{}},
+			want:    want{err: state.ErrInvalidStateTransition},
 		},
 		{
 			name: "Dead不能转为Dead（实际上此处是幂等的，但是不会去尝试写数据库）",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Dead,
 				Retry: 1,
 			},
 			success: false,
-			want:    want{err: state.ErrStateTransfer{}},
+			want:    want{err: state.ErrInvalidStateTransition},
 		},
 		{
 			name: "Success不能转为Success（实际上此处是幂等的，但是不会去尝试写数据库）",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Success,
 				Retry: 1,
 			},
 			success: true,
-			want:    want{err: state.ErrStateTransfer{}},
+			want:    want{err: state.ErrInvalidStateTransition},
 		},
 		{
 			name: "Dead不能转为Success",
 			eventGroup: EventGroup{
 				Events: []event.Event{
-					{MessageID: "1", Seq: 1, End: false},
-					{MessageID: "2", Seq: 2, End: true},
+					{EventID: "1", Seq: 1, End: false},
+					{EventID: "2", Seq: 2, End: true},
 				},
 				State: state.Dead,
 				Retry: 1,
 			},
 			success: true,
-			want:    want{err: state.ErrStateTransfer{}},
+			want:    want{err: state.ErrInvalidStateTransition},
 		},
 	}
 
@@ -351,7 +351,7 @@ func TestApplyResult(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := tt.eventGroup.ApplyResult(tt.success, 1)
 
-			if reflect.TypeOf(err) != reflect.TypeOf(tt.want.err) {
+			if !errors.Is(err, tt.want.err) {
 				t.Fatalf("期望类型 %T, 实际类型 %T", tt.want.err, err)
 			}
 			if err != nil || tt.want.err != nil {

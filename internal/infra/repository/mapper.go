@@ -7,21 +7,21 @@ import (
 
 func fromEventToEventDB(event event.Event) EventDB {
 	return EventDB{
-		MessageID:  event.MessageID,
-		Identifier: event.Identifier,
-		Seq:        event.Seq,
-		End:        event.End,
-		Payload:    event.Payload,
+		MessageID:    event.EventID,
+		EventGroupID: event.EventGroupID,
+		Seq:          event.Seq,
+		End:          event.End,
+		Payload:      event.Payload,
 	}
 }
 
 func fromEventDBToEvent(eventDB EventDB) event.Event {
 	return event.Event{
-		MessageID:  eventDB.MessageID,
-		Identifier: eventDB.Identifier,
-		Seq:        eventDB.Seq,
-		End:        eventDB.End,
-		Payload:    eventDB.Payload,
+		EventID:      eventDB.MessageID,
+		EventGroupID: eventDB.EventGroupID,
+		Seq:          eventDB.Seq,
+		End:          eventDB.End,
+		Payload:      eventDB.Payload,
 	}
 }
 
@@ -32,10 +32,10 @@ func assembleEventGroup(eventDBs []EventDB, eventStateDB EventGroupStateDB) even
 		events[i] = fromEventDBToEvent(eventDB)
 	}
 	return event_group.EventGroup{
-		Identifier: eventStateDB.Identifier,
-		Events:     events,
-		State:      eventStateDB.State,
-		Retry:      eventStateDB.Retry,
+		EventGroupID: eventStateDB.EventGroupID,
+		Events:       events,
+		State:        eventStateDB.State,
+		Retry:        eventStateDB.Retry,
 	}
 }
 
@@ -52,11 +52,11 @@ func deconstructEventGroup(eventGroup event_group.EventGroup) ([]EventDB, EventG
 		}
 	}
 	return eventDBs, EventGroupStateDB{
-		Identifier: eventGroup.Identifier,
-		Amount:     len(eventGroup.Events),
-		State:      eventGroup.State,
-		Retry:      eventGroup.Retry,
-		End:        end,
-		EndSeq:     endSeq,
+		EventGroupID: eventGroup.EventGroupID,
+		Amount:       len(eventGroup.Events),
+		State:        eventGroup.State,
+		Retry:        eventGroup.Retry,
+		End:          end,
+		EndSeq:       endSeq,
 	}
 }

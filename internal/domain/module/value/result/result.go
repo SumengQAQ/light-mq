@@ -1,8 +1,8 @@
 package result
 
-import "github.com/SumengQAQ/light-mq/internal/domain/module/value/identifier"
+import "github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 
 type Result struct {
-	identifier.Identifier
+	event_group_id.EventGroupID
 	Success bool
 }
