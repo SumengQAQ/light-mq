@@ -88,7 +88,7 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.Queue
 		return event_group.EventGroup{}, fault.OpError{
 			Op:    Op,
 			Err:   ErrUnavailable,
-			Retry: fault.RetryAllowed,
+			Retry: config.RetryAllowed,
 		}
 	}
 
@@ -119,7 +119,7 @@ func (m *MemoryRepo) AddNewEvent(
 			return fault.OpError{
 				Op:    Op,
 				Err:   ErrConflict,
-				Retry: fault.RetryForbidden,
+				Retry: config.RetryForbidden,
 			}
 		}
 		if eventDB.EventGroupID == event.EventGroupID && eventDB.Seq == event.Seq {
@@ -127,13 +127,13 @@ func (m *MemoryRepo) AddNewEvent(
 				return fault.OpError{
 					Op:    Op,
 					Err:   ErrAlreadyExists,
-					Retry: fault.RetryForbidden,
+					Retry: config.RetryForbidden,
 				}
 			}
 			return fault.OpError{
 				Op:    Op,
 				Err:   ErrConflict,
-				Retry: fault.RetryForbidden,
+				Retry: config.RetryForbidden,
 			}
 		}
 	}
@@ -157,14 +157,14 @@ func (m *MemoryRepo) AddNewEvent(
 				return fault.OpError{
 					Op:    Op,
 					Err:   event_group.ErrDuplicateEndEvent,
-					Retry: fault.RetryForbidden,
+					Retry: config.RetryForbidden,
 				}
 			}
 			if event.Seq > originalState.EndSeq {
 				return fault.OpError{
 					Op:    Op,
 					Err:   event_group.ErrEventSeqExceedsEnd,
-					Retry: fault.RetryForbidden,
+					Retry: config.RetryForbidden,
 				}
 			}
 
@@ -257,7 +257,7 @@ func (m *MemoryRepo) UpdateEventGroupState(
 		return fault.OpError{
 			Op:    Op,
 			Err:   ErrNotFound,
-			Retry: fault.RetryForbidden,
+			Retry: config.RetryForbidden,
 		}
 	}
 	_, eventGroupStateDB := deconstructEventGroup(eventGroup)
@@ -282,7 +282,7 @@ func (m *MemoryRepo) GetEventGroup(
 		return event_group.EventGroup{}, fault.OpError{
 			Op:    Op,
 			Err:   ErrNotFound,
-			Retry: fault.RetryForbidden,
+			Retry: config.RetryForbidden,
 		}
 	}
 
@@ -314,7 +314,7 @@ func (m *MemoryRepo) GetEventGroupWithoutTerminal(
 		return event_group.EventGroup{}, fault.OpError{
 			Op:    Op,
 			Err:   ErrUnavailable,
-			Retry: fault.RetryAllowed,
+			Retry: config.RetryAllowed,
 		}
 	}
 
@@ -406,7 +406,7 @@ func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(
 		return nil, fault.OpError{
 			Op:    Op,
 			Err:   ErrUnavailable,
-			Retry: fault.RetryAllowed,
+			Retry: config.RetryAllowed,
 		}
 	}
 
@@ -439,7 +439,7 @@ func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 		return nil, fault.OpError{
 			Op:    Op,
 			Err:   ErrUnavailable,
-			Retry: fault.RetryAllowed,
+			Retry: config.RetryAllowed,
 		}
 	}
 
@@ -472,7 +472,7 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 		return nil, fault.OpError{
 			Op:    Op,
 			Err:   ErrUnavailable,
-			Retry: fault.RetryAllowed,
+			Retry: config.RetryAllowed,
 		}
 	}
 

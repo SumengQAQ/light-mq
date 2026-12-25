@@ -28,7 +28,7 @@
 type OpError struct {
     Op    string
     Err   error
-    Retry RetryAbility
+    Retry config.RetryAbility
 }
 ```
 
@@ -39,6 +39,8 @@ type OpError struct {
 `Error()` 输出 `<Op>: <Err>`，`Unwrap()` 返回 `Err`。
 
 ### RetryAbility
+
+`RetryAbility` 定义在 `internal/config`，`OpError` 通过 `config.RetryAbility` 引用。
 
 ```go
 type RetryAbility uint8

@@ -1,10 +1,13 @@
 package event_group
 
 import (
+	"slices"
+
+	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/SubscriptionRule"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
@@ -31,7 +34,7 @@ func NewEventGroup(
 		return EventGroup{}, fault.OpError{
 			Op:    Op,
 			Err:   ErrNoEventsInEventGroup,
-			Retry: fault.RetryForbidden,
+			Retry: config.RetryForbidden,
 		}
 	}
 	return EventGroup{
@@ -112,18 +115,6 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 	}
 }
 
-func (e EventGroup) CanClaim(rule types.SubscriptionRule) bool {
-	if len(e.Events) == 0 {
-		return false
-	}
-	if regexpGroup, ok := rule[e.QueueID]; !ok {
-		return false
-	} else {
-		for _, re := range regexpGroup {
-			if re.MatchString(string(e.GroupName)) {
-				return true
-			}
-		}
-		return false
-	}
+func (e EventGroup) CanClaim(rule SubscriptionRule.SubscriptionRule) bool {
+	return slices.Contains(rule.QueueIDs, e.QueueID) && rule.Regexp.MatchString(string(e.GroupName))
 }

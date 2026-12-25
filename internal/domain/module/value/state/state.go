@@ -1,6 +1,9 @@
 package state
 
-import "github.com/SumengQAQ/light-mq/internal/fault"
+import (
+	"github.com/SumengQAQ/light-mq/internal/config"
+	"github.com/SumengQAQ/light-mq/internal/fault"
+)
 
 //go:generate go tool stringer -type=State -trimprefix=State
 type State uint8
@@ -51,6 +54,6 @@ func (s State) CanTransferTo(to State) error {
 	return fault.OpError{
 		Op:    Op,
 		Err:   ErrInvalidStateTransition,
-		Retry: fault.RetryForbidden,
+		Retry: config.RetryForbidden,
 	}
 }

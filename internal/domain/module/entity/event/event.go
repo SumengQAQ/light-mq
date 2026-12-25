@@ -1,6 +1,7 @@
 package event
 
 import (
+	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/fault"
@@ -28,7 +29,7 @@ func NewEvent(
 		return Event{}, fault.OpError{
 			Op:    Op,
 			Err:   ErrInvalidSequence,
-			Retry: fault.RetryForbidden,
+			Retry: config.RetryForbidden,
 		}
 	}
 	return Event{

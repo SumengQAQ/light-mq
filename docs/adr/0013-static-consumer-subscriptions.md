@@ -1,0 +1,194 @@
+# ADR-0013：基于 Handler 的静态订阅规则与事件路由
+
+## 状态
+
+提议中，核心订阅规则值对象已确定，初始化流程、Handler 实体及相关测试尚待实现。
+
+## 背景
+
+light-mq 采用推模式，由中间件主动匹配事件组并将匹配结果投递给对应的处理器（Handler）。
+
+不同 Handler 可能具有不同的订阅需求，包括：
+
+- 需要接收的队列（Queue）。
+- 感兴趣的事件组名称模式。
+
+由于不同 Handler 的匹配需求可能不同，将所有订阅规则统一放入数据库查询中并不合适。
+
+特别是正则表达式匹配，如果将其交给数据库执行，会引入数据库实现与订阅规则之间的耦合，也可能产生不可预测的查询开销。
+
+此外，动态注册 Handler 需要处理中间件运行期间的注册、注销、订阅变更及生命周期管理问题。当前设计不希望引入这些复杂性。
+
+因此，需要确定订阅规则的归属、表达方式，以及中间件如何在初始化阶段构建路由关系。
+
+## 决策
+
+### 一、采用推模式
+
+由中间件负责事件组匹配及 Handler 投递。
+
+Handler 不主动向数据库查询符合自身订阅条件的事件组。
+
+中间件在应用层完成订阅规则匹配，数据库不承担正则表达式匹配职责。
+
+### 二、由 Consumer 统一提供订阅声明
+
+一个 Consumer 内部可以包含多个 Handler，每个 Handler 可以具有独立的订阅规则。
+
+Consumer 提供统一的订阅声明接口，中间件通过该接口获取其内部需要注册的 Handler 及对应订阅规则。
+
+概念结构：
+
+```go
+type Consumer interface {
+    Subscription() []HandlerSubscription
+}
+
+type HandlerSubscription struct {
+    Rule    SubscriptionRule
+    Handler Handler
+}
+```
+
+上述接口仅表示设计关系，最终接口签名待实现时确定。
+
+一个 Consumer 可以声明多个 Handler，不要求一个 Consumer 只能对应一条订阅规则。
+
+### 三、SubscriptionRule 采用值对象
+
+订阅规则由一个独立的值对象表达：
+
+```go
+type SubscriptionRule struct {
+    QueueIDs []types.QueueID
+    Regexp   *regexp.Regexp
+}
+```
+
+其中：
+
+- `QueueIDs`：允许匹配的队列 ID 集合。
+- `Regexp`：用于匹配事件组名称的正则表达式。
+
+每个 Handler 对应一个 SubscriptionRule。
+
+一个 Handler 可以订阅多个队列，但只使用一个正则表达式约束事件组名称。
+
+这样避免了为每个队列分别维护正则表达式映射，也避免了同一 Handler 因多个正则规则产生重复投递资格的问题。
+
+### 四、通过 CanClaim 判断事件组是否匹配
+
+事件组提供匹配判断：
+
+```go
+func (e EventGroup) CanClaim(rule SubscriptionRule.SubscriptionRule) bool {
+    return slices.Contains(rule.QueueIDs, e.QueueID) && rule.Regexp.MatchString(string(e.GroupName))
+}
+```
+
+匹配过程分为两个阶段：
+
+1. 检查事件组所属 Queue 是否包含在订阅规则中。
+2. 检查事件组名称是否匹配订阅规则中的正则表达式。
+
+只有两个条件同时成立，事件组才符合该 Handler 的订阅规则。
+
+使用 QueueID 进行前置过滤，可以避免对不相关队列执行正则表达式匹配。
+
+### 五、初始化阶段构建静态路由关系
+
+中间件在初始化阶段获取全部 Consumer 的订阅声明，并将其合并为统一的 Handler 订阅集合。
+
+初始化流程：
+
+1. 获取全部 Consumer 实例。
+2. 调用各 Consumer 的订阅声明接口。
+3. 收集其内部所有 Handler 及对应 SubscriptionRule。
+4. 校验订阅声明。
+5. 构建统一的静态路由关系。
+6. 初始化成功后进入运行阶段。
+
+订阅规则在初始化时确定，运行期间不支持动态注册、注销或修改。
+
+如果订阅规则不合法，初始化应当失败，不允许使用不完整的路由关系启动中间件。
+
+### 六、运行期间执行 Handler 级别的匹配
+
+路由系统以 Handler 为匹配单位。
+
+对于每个待匹配的事件组，中间件根据各 Handler 对应的 SubscriptionRule 判断是否满足订阅条件。
+
+匹配成功后，将事件组交给对应 Handler 处理。
+
+一个事件组可以同时匹配多个 Handler。
+
+不同 Handler 的订阅规则互相独立，不因它们属于同一个 Consumer 而共享匹配条件。
+
+### 七、匹配复杂度与性能权衡
+
+设：
+
+- N 为需要匹配的事件组数量。
+- M 为 Handler 数量。
+
+当前设计采用逐个检查 Handler 订阅规则的方式，最坏情况下需要进行近似 O(N × M) 次规则判断。
+
+此外，每次规则判断还包含 QueueID 集合检查和正则表达式匹配。
+
+该设计优先保证订阅规则表达能力与实现简单性，暂不引入额外的索引结构或复杂路由优化。
+
+如果未来压测发现匹配成本成为瓶颈，再考虑根据 QueueID 建立候选 Handler 索引，减少无关规则的检查。
+
+当前不为了尚未验证的性能问题提前增加路由系统复杂度。
+
+## 影响
+
+### 正面影响
+
+- 订阅规则由 Handler 自身声明，职责归属明确。
+- 一个 Consumer 可以组织多个具有不同订阅规则的 Handler。
+- 一个 Handler 可以订阅多个 Queue。
+- 每个 Handler 只需要一个正则表达式。
+- 正则匹配在应用层完成，避免数据库承担复杂匹配逻辑。
+- 初始化阶段完成订阅关系构建，运行期间不需要动态维护订阅状态。
+- SubscriptionRule 成为独立值对象，便于测试、复用和后续扩展。
+
+### 负面影响
+
+- 正则表达式匹配可能产生较高的 CPU 开销。
+- 当前匹配方式在事件组数量与 Handler 数量增加时，可能产生近似乘积级别的匹配成本。
+- 不支持运行期间动态修改订阅规则。
+- 初始化阶段需要收集和校验全部 Handler 的订阅声明。
+- Consumer 与中间件之间需要遵循约定的订阅声明接口。
+
+## 当前实现与差距
+
+已完成：
+
+- SubscriptionRule 已调整为独立值对象。
+- QueueIDs 使用切片表示。
+- Regexp 使用已编译的正则表达式指针。
+- EventGroup 已实现 CanClaim 匹配判断。
+
+尚待完成：
+
+- Consumer 订阅声明接口。
+- Handler 实体及实际调用地址。
+- Consumer 内多个 Handler 的订阅声明收集。
+- 初始化阶段的规则校验及路由表构建。
+- 匹配结果到实际 Handler 调用的连接。
+- 原有订阅规则相关测试的调整。
+- 多队列匹配、正则匹配及边界情况测试。
+- 多事件组与多 Handler 场景下的性能测试。
+
+## 验证计划
+
+1. 验证 QueueID 不匹配时，CanClaim 返回 false。
+2. 验证 QueueID 匹配但事件组名称不匹配时，CanClaim 返回 false。
+3. 验证 QueueID 和正则表达式均匹配时，CanClaim 返回 true。
+4. 验证一个 Handler 订阅多个 Queue 时，各队列均能正确匹配。
+5. 验证一个 Consumer 可以声明多个具有不同规则的 Handler。
+6. 验证同一个事件组可以匹配多个不同 Handler。
+7. 验证初始化阶段能够发现非法订阅声明。
+8. 验证初始化完成后订阅关系保持静态。
+9. 通过压测观察不同事件组数量和 Handler 数量下的匹配开销。
