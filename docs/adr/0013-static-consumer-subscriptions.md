@@ -45,7 +45,7 @@ type Consumer interface {
 }
 
 type HandlerSubscription struct {
-    Rule    SubscriptionRule
+    Rule    Rule
     Handler Handler
 }
 ```
@@ -54,12 +54,12 @@ type HandlerSubscription struct {
 
 一个 Consumer 可以声明多个 Handler，不要求一个 Consumer 只能对应一条订阅规则。
 
-### 三、SubscriptionRule 采用值对象
+### 三、Rule 采用值对象
 
 订阅规则由一个独立的值对象表达：
 
 ```go
-type SubscriptionRule struct {
+type Rule struct {
     QueueIDs []types.QueueID
     Regexp   *regexp.Regexp
 }
@@ -70,7 +70,7 @@ type SubscriptionRule struct {
 - `QueueIDs`：允许匹配的队列 ID 集合。
 - `Regexp`：用于匹配事件组名称的正则表达式。
 
-每个 Handler 对应一个 SubscriptionRule。
+每个 Handler 对应一个 Rule。
 
 一个 Handler 可以订阅多个队列，但只使用一个正则表达式约束事件组名称。
 
@@ -81,7 +81,7 @@ type SubscriptionRule struct {
 事件组提供匹配判断：
 
 ```go
-func (e EventGroup) CanClaim(rule SubscriptionRule.SubscriptionRule) bool {
+func (e EventGroup) CanClaim(rule Rule.Rule) bool {
     return slices.Contains(rule.QueueIDs, e.QueueID) && rule.Regexp.MatchString(string(e.GroupName))
 }
 ```
@@ -103,7 +103,7 @@ func (e EventGroup) CanClaim(rule SubscriptionRule.SubscriptionRule) bool {
 
 1. 获取全部 Consumer 实例。
 2. 调用各 Consumer 的订阅声明接口。
-3. 收集其内部所有 Handler 及对应 SubscriptionRule。
+3. 收集其内部所有 Handler 及对应 Rule。
 4. 校验订阅声明。
 5. 构建统一的静态路由关系。
 6. 初始化成功后进入运行阶段。
@@ -116,7 +116,7 @@ func (e EventGroup) CanClaim(rule SubscriptionRule.SubscriptionRule) bool {
 
 路由系统以 Handler 为匹配单位。
 
-对于每个待匹配的事件组，中间件根据各 Handler 对应的 SubscriptionRule 判断是否满足订阅条件。
+对于每个待匹配的事件组，中间件根据各 Handler 对应的 Rule 判断是否满足订阅条件。
 
 匹配成功后，将事件组交给对应 Handler 处理。
 
@@ -151,7 +151,7 @@ func (e EventGroup) CanClaim(rule SubscriptionRule.SubscriptionRule) bool {
 - 每个 Handler 只需要一个正则表达式。
 - 正则匹配在应用层完成，避免数据库承担复杂匹配逻辑。
 - 初始化阶段完成订阅关系构建，运行期间不需要动态维护订阅状态。
-- SubscriptionRule 成为独立值对象，便于测试、复用和后续扩展。
+- Rule 成为独立值对象，便于测试、复用和后续扩展。
 
 ### 负面影响
 
@@ -165,7 +165,7 @@ func (e EventGroup) CanClaim(rule SubscriptionRule.SubscriptionRule) bool {
 
 已完成：
 
-- SubscriptionRule 已调整为独立值对象。
+- Rule 已调整为独立值对象。
 - QueueIDs 使用切片表示。
 - Regexp 使用已编译的正则表达式指针。
 - EventGroup 已实现 CanClaim 匹配判断。

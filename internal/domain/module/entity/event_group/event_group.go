@@ -1,13 +1,11 @@
 package event_group
 
 import (
-	"slices"
-
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/SubscriptionRule"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
@@ -115,6 +113,16 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 	}
 }
 
-func (e EventGroup) CanClaim(rule SubscriptionRule.SubscriptionRule) bool {
-	return slices.Contains(rule.QueueIDs, e.QueueID) && rule.Regexp.MatchString(string(e.GroupName))
+func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscription) (string, error) {
+	const Op = "EventGroup.Claim"
+	for _, elem := range handlerSubscriptions {
+		if elem.CanClaim(e.QueueID, e.GroupName) {
+			return elem.HandlerURL, nil
+		}
+	}
+	return "", fault.OpError{
+		Op:    Op,
+		Err:   ErrCouldNotMatchAnyOne,
+		Retry: config.RetryForbidden,
+	}
 }

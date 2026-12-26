@@ -8,6 +8,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
 
@@ -79,4 +80,12 @@ type TransactionManager interface {
 		repo Repository,
 		fn func(ctx context.Context, repo Repository) error,
 	) error
+}
+
+type Consumer interface {
+	Subscription() []subscription.HandlerSubscription
+}
+
+type ConsumerGateway interface {
+	GetSubscriptions(ctx context.Context) ([]subscription.HandlerSubscription, error)
 }

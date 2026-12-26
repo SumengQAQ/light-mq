@@ -17,10 +17,16 @@ func (d *Duration) UnmarshalText(b []byte) error {
 }
 
 type Config struct {
+	Server   ServerConfig   `taml:"server"`
 	Database DatabaseConfig `toml:"database"`
 	Event    EventConfig    `toml:"event"`
 	Timeout  TimeoutConfig  `toml:"timeout"`
 	Logging  LoggingConfig  `toml:"logging"`
+}
+
+type ServerConfig struct {
+	MaxRetry int      `toml:"max_retry"`
+	Hosts    []string `toml:"hosts"`
 }
 
 type DatabaseConfig struct {
