@@ -17,7 +17,7 @@ func (d *Duration) UnmarshalText(b []byte) error {
 }
 
 type Config struct {
-	Server   ServerConfig   `taml:"server"`
+	Server   ServerConfig   `toml:"server"`
 	Database DatabaseConfig `toml:"database"`
 	Event    EventConfig    `toml:"event"`
 	Timeout  TimeoutConfig  `toml:"timeout"`

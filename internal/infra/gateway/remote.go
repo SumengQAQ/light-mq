@@ -115,7 +115,7 @@ func (g RemoteConsumerGateway) GetSubscriptions(
 		}
 	}
 
-	result := make([]subscription.HandlerSubscription, len(subscriptions))
+	result := make([]subscription.HandlerSubscription, 0, len(subscriptions))
 
 	for _, elem := range subscriptions {
 		queueIDs := make([]types.QueueID, 0, len(elem.QueueIDs))
@@ -149,6 +149,7 @@ func (g RemoteConsumerGateway) GetSubscriptions(
 				QueueIDs: queueIDs,
 				Regexp:   re,
 			},
+			HandlerURL: elem.HandlerURL,
 		})
 	}
 

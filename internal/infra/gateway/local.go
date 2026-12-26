@@ -8,13 +8,13 @@ import (
 )
 
 type LocalConsumerGateway struct {
-	consumers []port.Consumer
+	Consumers []port.Consumer
 }
 
 func (g *LocalConsumerGateway) GetSubscriptions(ctx context.Context) ([]subscription.HandlerSubscription, error) {
 	var result []subscription.HandlerSubscription
 
-	for _, consumer := range g.consumers {
+	for _, consumer := range g.Consumers {
 		result = append(
 			result,
 			consumer.Subscription()...,
