@@ -14,7 +14,7 @@ import (
 
 type Repository interface {
 	// FindClaimableGroup 返回符合组状态表领取条件的事件组。
-	FindClaimableGroup(ctx context.Context, queueID types.QueueID) (event_group.EventGroup, error)
+	FindClaimableGroup(ctx context.Context, queueID types.QueueID) ([]event_group.EventGroup, error)
 	AddNewEvent(
 		ctx context.Context,
 		event event.Event,

@@ -62,9 +62,9 @@ func NewMemoryRepo() *MemoryRepo {
 // 但是多个协程的话就会遇到上面的问题，所以必须检索的同时加排他锁
 // 对于内存资源库的实现不变，变的只是应用服务层
 
-func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.QueueID) (event_group.EventGroup, error) {
+func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.QueueID) ([]event_group.EventGroup, error) {
 	const Op = "FindClaimableGroup"
-	var pk PK
+	var pks []PK
 
 	for k, v := range m.eventGroupStateTable {
 		if v.QueueID != queueID {
@@ -74,7 +74,7 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.Queue
 		if (v.State == state.Pending || v.State == state.Failed) && v.End && v.Amount == v.EndSeq {
 			// WARN 此处并非真实情况，如果是真实情况的话，在上述的多协程下可能需要等锁，不可能直接就申请成功了，此处仅为单协程基础逻辑
 			// m.eventStateTableLocked[k] = struct{}{}
-			pk = k
+			pks = append(pks, k)
 			break
 		}
 	}
@@ -83,26 +83,31 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.Queue
 
 	// 之前就把 NoEventGroupAvailableError 写了，但是没用上，现在用上了
 	// 虽然没找到事件并不算异常情况，但是还是要和正常找到区分开才行
-	if pk == 0 {
+	if len(pks) == 0 {
 		// 虽然暂时没有可以被读取的事件组不是异常情况，但是要让上面知道才行，否则一看返回nil还以为可以继续执行呢
-		return event_group.EventGroup{}, fault.OpError{
+		return nil, fault.OpError{
 			Op:    Op,
 			Err:   ErrUnavailable,
 			Retry: config.RetryAllowed,
 		}
 	}
 
-	eventStateDB := m.eventGroupStateTable[pk]
+	eventGroups := make([]event_group.EventGroup, 0, len(pks))
 
-	eventDBs := make([]EventDB, 0, eventStateDB.Amount)
-	for _, eventDB := range m.eventTable {
-		if eventDB.EventGroupID == eventStateDB.EventGroupID {
-			eventDBs = append(eventDBs, eventDB)
+	for _, pk := range pks {
+		eventStateDB := m.eventGroupStateTable[pk]
+
+		eventDBs := make([]EventDB, 0, eventStateDB.Amount)
+		for _, eventDB := range m.eventTable {
+			if eventDB.EventGroupID == eventStateDB.EventGroupID {
+				eventDBs = append(eventDBs, eventDB)
+			}
 		}
+		sort.Slice(eventDBs, func(i, j int) bool { return eventDBs[i].Seq < eventDBs[j].Seq })
+		eventGroups = append(eventGroups, assembleEventGroup(eventDBs, eventStateDB))
 	}
-	sort.Slice(eventDBs, func(i, j int) bool { return eventDBs[i].Seq < eventDBs[j].Seq })
 
-	return assembleEventGroup(eventDBs, eventStateDB), nil
+	return eventGroups, nil
 }
 
 // WARN 内存版本的很难表示锁，干脆先不写锁了，反正又不能起到等待的效果……
@@ -268,12 +273,12 @@ func (m *MemoryRepo) UpdateEventGroupState(
 
 func (m *MemoryRepo) GetEventGroup(
 	ctx context.Context,
-	identifier event_group_id.EventGroupID,
+	eventGroupID event_group_id.EventGroupID,
 ) (event_group.EventGroup, error) {
 	const Op = "GetEventGroup"
 	var eventGroupStateDB *EventGroupStateDB
 	for _, stateDB := range m.eventGroupStateTable {
-		if stateDB.EventGroupID == identifier {
+		if stateDB.EventGroupID == eventGroupID {
 			eventGroupStateDB = new(stateDB)
 			break
 		}
@@ -288,7 +293,7 @@ func (m *MemoryRepo) GetEventGroup(
 
 	eventDBs := make([]EventDB, 0, eventGroupStateDB.Amount)
 	for _, eventDB := range m.eventTable {
-		if eventDB.EventGroupID == identifier {
+		if eventDB.EventGroupID == eventGroupID {
 			eventDBs = append(eventDBs, eventDB)
 		}
 	}

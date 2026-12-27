@@ -18,7 +18,9 @@ func NewMySQLRepo() *MySQLRepo {
 	return &MySQLRepo{}
 }
 
-func (m MySQLRepo) FindClaimableGroup(ctx context.Context, queueID types.QueueID) (event_group.EventGroup, error) {
+var _ port.Repository = (*MySQLRepo)(nil)
+
+func (m MySQLRepo) FindClaimableGroup(ctx context.Context, queueID types.QueueID) ([]event_group.EventGroup, error) {
 	// TODO implement me
 	panic("implement me")
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
 
@@ -70,25 +71,15 @@ func TestIsTerminal(t *testing.T) {
 	}
 }
 
-func TestCanClaim(t *testing.T) {
+func TestGetClaim(t *testing.T) {
 	r, _ := regexp.Compile("test.*")
 	tests := []struct {
-		name       string
-		eventGroup EventGroup
-		rule       types.SubscriptionRule
-		want       bool
+		name          string
+		eventGroup    EventGroup
+		subscriptions []subscription.HandlerSubscription
+		wantURL       string
+		wantErr       error
 	}{
-		{
-			name: "没有事件，直接失败",
-			eventGroup: EventGroup{
-				EventGroupID: event_group_id.EventGroupID{
-					QueueID:   1,
-					GroupName: "test_123",
-				},
-			},
-			rule: types.SubscriptionRule{1: {r}},
-			want: false,
-		},
 		{
 			name: "此队列有匹配规则，期望匹配成功",
 			eventGroup: EventGroup{
@@ -98,8 +89,16 @@ func TestCanClaim(t *testing.T) {
 				},
 				Events: []event.Event{{}},
 			},
-			rule: types.SubscriptionRule{1: {r}},
-			want: true,
+			subscriptions: []subscription.HandlerSubscription{
+				{
+					Rule: subscription.Rule{
+						QueueIDs: []types.QueueID{types.QueueID(1)},
+						Regexp:   r,
+					},
+					HandlerURL: "http://handler-a",
+				},
+			},
+			wantURL: "http://handler-a",
 		},
 		{
 			name: "此队列有匹配规则，期望匹配失败",
@@ -110,8 +109,16 @@ func TestCanClaim(t *testing.T) {
 				},
 				Events: []event.Event{{}},
 			},
-			rule: types.SubscriptionRule{1: {r}},
-			want: false,
+			subscriptions: []subscription.HandlerSubscription{
+				{
+					Rule: subscription.Rule{
+						QueueIDs: []types.QueueID{types.QueueID(1)},
+						Regexp:   r,
+					},
+					HandlerURL: "http://handler-a",
+				},
+			},
+			wantErr: ErrCouldNotMatchAnyOne,
 		},
 		{
 			name: "此队列无匹配规则，期望匹配失败",
@@ -122,15 +129,57 @@ func TestCanClaim(t *testing.T) {
 				},
 				Events: []event.Event{{}},
 			},
-			rule: types.SubscriptionRule{0: {r}},
-			want: false,
+			subscriptions: []subscription.HandlerSubscription{
+				{
+					Rule: subscription.Rule{
+						QueueIDs: []types.QueueID{types.QueueID(0)},
+						Regexp:   r,
+					},
+					HandlerURL: "http://handler-a",
+				},
+			},
+			wantErr: ErrCouldNotMatchAnyOne,
+		},
+		{
+			name: "第一个不匹配第二个匹配，返回第二个 HandlerURL",
+			eventGroup: EventGroup{
+				EventGroupID: event_group_id.EventGroupID{
+					QueueID:   1,
+					GroupName: "test_123",
+				},
+				Events: []event.Event{{}},
+			},
+			subscriptions: []subscription.HandlerSubscription{
+				{
+					Rule: subscription.Rule{
+						QueueIDs: []types.QueueID{types.QueueID(1)},
+						Regexp:   regexp.MustCompile("other.*"),
+					},
+					HandlerURL: "http://handler-a",
+				},
+				{
+					Rule: subscription.Rule{
+						QueueIDs: []types.QueueID{types.QueueID(1)},
+						Regexp:   r,
+					},
+					HandlerURL: "http://handler-b",
+				},
+			},
+			wantURL: "http://handler-b",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.eventGroup.CanClaim(tt.rule); got != tt.want {
-				t.Fatalf("CanClaim() = %v, want %v", got, tt.want)
+			got, err := tt.eventGroup.GetClaim(tt.subscriptions)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("期望错误 %v, 实际错误 %v", tt.wantErr, err)
+			}
+			if err != nil {
+				return
+			}
+			if got != tt.wantURL {
+				t.Fatalf("GetClaim() = %q, want %q", got, tt.wantURL)
 			}
 		})
 	}
@@ -140,7 +189,6 @@ func TestMarkProcessing(t *testing.T) {
 	tests := []struct {
 		name       string
 		eventGroup EventGroup
-		rule       types.SubscriptionRule
 		err        error
 	}{
 		{
@@ -362,5 +410,22 @@ func TestApplyResult(t *testing.T) {
 				t.Fatalf("ApplyResult() state = %s, want %s", got.State, tt.want.state)
 			}
 		})
+	}
+}
+
+func TestNewEventGroup(t *testing.T) {
+	gid := event_group_id.EventGroupID{QueueID: 1, GroupName: "group1"}
+
+	_, err := NewEventGroup(gid, nil, state.Pending, 0)
+	if !errors.Is(err, ErrNoEventsInEventGroup) {
+		t.Fatalf("期望 ErrNoEventsInEventGroup，实际 %v", err)
+	}
+
+	group, err := NewEventGroup(gid, []event.Event{{Seq: 1, End: true}}, state.Pending, 0)
+	if err != nil {
+		t.Fatalf("期望没有错误，实际 %v", err)
+	}
+	if group.EventGroupID != gid || len(group.Events) != 1 || group.State != state.Pending {
+		t.Fatalf("NewEventGroup() 得到 %+v", group)
 	}
 }

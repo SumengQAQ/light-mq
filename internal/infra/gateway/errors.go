@@ -1,6 +1,8 @@
 package gateway
 
-import "errors"
+import (
+	"errors"
+)
 
 var (
 	ErrRequestBuild = errors.New("request build failed")

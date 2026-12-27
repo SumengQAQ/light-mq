@@ -22,3 +22,19 @@ const (
 	RetryAllowed
 	RetryForbidden
 )
+
+type Level string
+
+const (
+	DEBUG Level = "DEBUG"
+	INFO  Level = "INFO"
+	WARN  Level = "WARN"
+	ERROR Level = "ERROR"
+)
+
+type Format string
+
+const (
+	JSON Format = "json"
+	TEXT Format = "text"
+)

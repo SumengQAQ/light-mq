@@ -42,7 +42,7 @@ func TestFindClaimableGroup(t *testing.T) {
 	tests := []struct {
 		name       string
 		memoryRepo MemoryRepo
-		want       event_group.EventGroup
+		want       []event_group.EventGroup
 		err        error
 	}{
 		{
@@ -115,7 +115,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTableNextPK:      5,
 				eventStateTableNextPK: 4,
 			},
-			want: event_group.EventGroup{},
+			want: nil,
 			err:  ErrUnavailable,
 		},
 		{
@@ -166,42 +166,44 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTableNextPK:      4,
 				eventStateTableNextPK: 2,
 			},
-			want: event_group.EventGroup{
-				EventGroupID: event_group_id.EventGroupID{
-					QueueID:   1,
-					GroupName: "group1",
+			want: []event_group.EventGroup{
+				{
+					EventGroupID: event_group_id.EventGroupID{
+						QueueID:   1,
+						GroupName: "group1",
+					},
+					Events: []event.Event{
+						{
+							EventID: "1",
+							EventGroupID: event_group_id.EventGroupID{
+								QueueID:   1,
+								GroupName: "group1",
+							},
+							Seq: 1,
+							End: false,
+						},
+						{
+							EventID: "2",
+							EventGroupID: event_group_id.EventGroupID{
+								QueueID:   1,
+								GroupName: "group1",
+							},
+							Seq: 2,
+							End: false,
+						},
+						{
+							EventID: "3",
+							EventGroupID: event_group_id.EventGroupID{
+								QueueID:   1,
+								GroupName: "group1",
+							},
+							Seq: 3,
+							End: true,
+						},
+					},
+					State: state.Pending,
+					Retry: 0,
 				},
-				Events: []event.Event{
-					{
-						EventID: "1",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 1,
-						End: false,
-					},
-					{
-						EventID: "2",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 2,
-						End: false,
-					},
-					{
-						EventID: "3",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 3,
-						End: true,
-					},
-				},
-				State: state.Pending,
-				Retry: 0,
 			},
 			err: nil,
 		},
@@ -253,7 +255,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTableNextPK:      4,
 				eventStateTableNextPK: 2,
 			},
-			want: event_group.EventGroup{},
+			want: nil,
 			err:  ErrUnavailable,
 		},
 		{
@@ -304,7 +306,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTableNextPK:      4,
 				eventStateTableNextPK: 2,
 			},
-			want: event_group.EventGroup{},
+			want: nil,
 			err:  ErrUnavailable,
 		},
 		{
@@ -355,7 +357,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTableNextPK:      4,
 				eventStateTableNextPK: 2,
 			},
-			want: event_group.EventGroup{},
+			want: nil,
 			err:  ErrUnavailable,
 		},
 	}

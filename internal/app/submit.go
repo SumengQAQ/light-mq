@@ -2,23 +2,31 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"sync"
 	"time"
 
+	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
+	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
 type EventService struct {
 	repo         port.Repository
-	timeAbstract port.Time
 	txManager    port.TransactionManager
-	// config    EventConfig
+	timeAbstract port.Time
+	queueNum     int
+	scanInterval time.Duration
+	logger       *slog.Logger
 }
 
-func (s *EventService) AddEvent(
+func (e EventService) AddEvent(
 	ctx context.Context,
 	eventID types.EventID,
 	identifier event_group_id.EventGroupID,
@@ -38,12 +46,12 @@ func (s *EventService) AddEvent(
 		return err
 	}
 
-	return s.txManager.WithinTransaction(
+	return e.txManager.WithinTransaction(
 		ctx,
-		s.repo,
+		e.repo,
 		func(ctx context.Context, repo port.Repository) error {
 			var err error
-			err = repo.AddNewEvent(ctx, newEvent, s.timeAbstract)
+			err = repo.AddNewEvent(ctx, newEvent, e.timeAbstract)
 			if err != nil {
 				return err
 			}
@@ -52,7 +60,7 @@ func (s *EventService) AddEvent(
 			err = repo.EnableEventTimer(
 				ctx,
 				identifier,
-				s.timeAbstract,
+				e.timeAbstract,
 				seq,
 				unreachedTimeout,
 			)
@@ -65,4 +73,121 @@ func (s *EventService) AddEvent(
 			return err
 		},
 	)
+}
+
+func (e EventService) Scan(ctx context.Context) error {
+	scanCtx, cancel := context.WithCancel(ctx)
+	errChan := make(chan error, e.queueNum)
+
+	defer cancel()
+
+	var wg sync.WaitGroup
+
+	for i := 1; i <= e.queueNum; i++ {
+		queueID := types.QueueID(i)
+
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			err := e.scan(scanCtx, queueID)
+			if err == nil || errors.Is(err, context.Canceled) {
+				return
+			}
+			errChan <- fmt.Errorf("queue %d: %w", queueID, err)
+			cancel()
+		}()
+	}
+
+	wg.Wait()
+	close(errChan)
+
+	var errs []error
+
+	for err := range errChan {
+		errs = append(errs, err)
+	}
+
+	return errors.Join(errs...)
+}
+
+func (e EventService) scan(
+	ctx context.Context,
+	queueID types.QueueID,
+) error {
+	ticker := time.NewTicker(e.scanInterval)
+	defer ticker.Stop()
+
+	singleTransaction := func(ctx context.Context, repo port.Repository, eventGroup event_group.EventGroup) error {
+		eventGroup, err := repo.GetEventGroup(ctx, eventGroup.EventGroupID)
+		if err != nil {
+			return err
+		}
+		eventGroup, err = eventGroup.MarkProcessing()
+		if err != nil {
+			return err
+		}
+		return repo.UpdateEventGroupState(ctx, eventGroup, e.timeAbstract)
+	}
+
+	isRetryable := func(err error) bool {
+		target, ok := errors.AsType[fault.OpError](err)
+		return ok && target.Retry == config.RetryAllowed
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+
+		case <-ticker.C:
+			eventGroups, err := e.repo.FindClaimableGroup(
+				ctx,
+				queueID,
+			)
+
+			if err != nil {
+				if isRetryable(err) {
+					e.logger.WarnContext(
+						ctx,
+						"failed to find claimable event group, will retry",
+						"queue_id", queueID,
+						"operation", "find_claimable_group",
+						"error", err,
+					)
+					continue
+				}
+
+				return fmt.Errorf("process event group: %w", err)
+			}
+
+			for _, eventGroup := range eventGroups {
+				err := e.txManager.WithinTransaction(
+					ctx,
+					e.repo,
+					func(ctx context.Context, repo port.Repository) error {
+						return singleTransaction(ctx, repo, eventGroup)
+					},
+				)
+
+				if err != nil {
+					if isRetryable(err) {
+						// 当前事件组失败，事务已经回滚
+						// 继续尝试下一个事件组
+						e.logger.WarnContext(
+							ctx,
+							"failed to claim event group, will retry",
+							"event_group_id", eventGroup.EventGroupID,
+							"operation", "get_event_group / mark_processing / update_event_group_state",
+							"error", err,
+						)
+						continue
+					}
+
+					return fmt.Errorf("process event group: %w", err)
+				}
+			}
+		}
+	}
 }

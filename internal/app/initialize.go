@@ -2,11 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 
-	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
-	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
 type InitializeService struct {
@@ -17,21 +16,13 @@ func (s *InitializeService) Initialize(ctx context.Context) ([]subscription.Hand
 	const Op = "InitializeService.Initialize"
 	subscriptions, err := s.ConsumerGateway.GetSubscriptions(ctx)
 	if err != nil {
-		return nil, fault.OpError{
-			Op:    Op,
-			Err:   err,
-			Retry: config.RetryForbidden,
-		}
+		return nil, fmt.Errorf("%s: %w", Op, err)
 	}
 
 	seen := map[string]struct{}{}
 	for _, elem := range subscriptions {
 		if _, exist := seen[elem.HandlerURL]; exist {
-			return nil, fault.OpError{
-				Op:    Op,
-				Err:   ErrDuplicateHandlerURL,
-				Retry: config.RetryForbidden,
-			}
+			return nil, fmt.Errorf("%s: %w", Op, ErrDuplicateHandlerURL)
 		}
 		seen[elem.HandlerURL] = struct{}{}
 	}

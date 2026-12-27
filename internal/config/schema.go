@@ -26,6 +26,7 @@ type Config struct {
 
 type ServerConfig struct {
 	MaxRetry int      `toml:"max_retry"`
+	QueueNum int      `toml:"queue_num"`
 	Hosts    []string `toml:"hosts"`
 }
 

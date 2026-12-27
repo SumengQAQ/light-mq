@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/dto"
@@ -110,8 +111,9 @@ func (g RemoteConsumerGateway) GetSubscriptions(
 
 	if len(errs) > 0 {
 		return nil, fault.OpError{
-			Op:  Op,
-			Err: errors.Join(errs...),
+			Op:    Op,
+			Err:   errors.Join(errs...),
+			Retry: config.RetryForbidden,
 		}
 	}
 
@@ -155,8 +157,9 @@ func (g RemoteConsumerGateway) GetSubscriptions(
 
 	if err := errors.Join(errs...); err != nil {
 		return nil, fault.OpError{
-			Op:  Op,
-			Err: errors.Join(errs...),
+			Op:    Op,
+			Err:   errors.Join(errs...),
+			Retry: config.RetryForbidden,
 		}
 	}
 
