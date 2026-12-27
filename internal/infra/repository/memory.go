@@ -115,7 +115,7 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.Queue
 func (m *MemoryRepo) AddNewEvent(
 	ctx context.Context,
 	event event.Event,
-	time port.Time,
+	timeAbstract port.Time,
 ) error {
 	const Op = "AddNewEvent"
 	// EventID 是唯一键，写入不了的话，肯定等着Pending超时直接进死信
@@ -178,7 +178,7 @@ func (m *MemoryRepo) AddNewEvent(
 
 			tmp := m.eventGroupStateTable[originalPK]
 			tmp.Amount += 1
-			tmp.UpdateAt = time.Now()
+			tmp.UpdateAt = timeAbstract.Now()
 			m.eventGroupStateTable[originalPK] = tmp
 
 			return nil
@@ -186,7 +186,7 @@ func (m *MemoryRepo) AddNewEvent(
 
 		tmp := m.eventGroupStateTable[originalPK]
 		tmp.Amount += 1
-		tmp.UpdateAt = time.Now()
+		tmp.UpdateAt = timeAbstract.Now()
 
 		if event.End == true {
 			// NOTE 移除大于截止事件 Seq 的全部事件（相同序号已被唯一键挡住）
@@ -234,7 +234,7 @@ func (m *MemoryRepo) AddNewEvent(
 		Retry:    0,
 		End:      event.End,
 		EndSeq:   endSeq,
-		UpdateAt: time.Now(),
+		UpdateAt: timeAbstract.Now(),
 	}
 	m.eventStateTableNextPK++
 

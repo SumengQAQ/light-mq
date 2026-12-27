@@ -17,7 +17,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
-type EventService struct {
+type SubmitService struct {
 	repo         port.Repository
 	txManager    port.TransactionManager
 	timeAbstract port.Time
@@ -26,7 +26,25 @@ type EventService struct {
 	logger       *slog.Logger
 }
 
-func (e EventService) AddEvent(
+func NewSubmitService(
+	repo port.Repository,
+	txManager port.TransactionManager,
+	timeAbstract port.Time,
+	queueNum int,
+	scanInterval time.Duration,
+	logger *slog.Logger,
+) SubmitService {
+	return SubmitService{
+		repo:         repo,
+		txManager:    txManager,
+		timeAbstract: timeAbstract,
+		queueNum:     queueNum,
+		scanInterval: scanInterval,
+		logger:       logger,
+	}
+}
+
+func (e SubmitService) AddEvent(
 	ctx context.Context,
 	eventID types.EventID,
 	identifier event_group_id.EventGroupID,
@@ -75,7 +93,7 @@ func (e EventService) AddEvent(
 	)
 }
 
-func (e EventService) Scan(ctx context.Context) error {
+func (e SubmitService) Scan(ctx context.Context) error {
 	scanCtx, cancel := context.WithCancel(ctx)
 	errChan := make(chan error, e.queueNum)
 
@@ -112,12 +130,17 @@ func (e EventService) Scan(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (e EventService) scan(
+func (e SubmitService) scan(
 	ctx context.Context,
 	queueID types.QueueID,
-) error {
+) (err error) {
 	ticker := time.NewTicker(e.scanInterval)
 	defer ticker.Stop()
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("SubmitService.scan: %w", err)
+		}
+	}()
 
 	singleTransaction := func(ctx context.Context, repo port.Repository, eventGroup event_group.EventGroup) error {
 		eventGroup, err := repo.GetEventGroup(ctx, eventGroup.EventGroupID)
@@ -159,7 +182,7 @@ func (e EventService) scan(
 					continue
 				}
 
-				return fmt.Errorf("process event group: %w", err)
+				return err
 			}
 
 			for _, eventGroup := range eventGroups {
@@ -185,7 +208,7 @@ func (e EventService) scan(
 						continue
 					}
 
-					return fmt.Errorf("process event group: %w", err)
+					return err
 				}
 			}
 		}

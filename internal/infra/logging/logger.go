@@ -11,7 +11,7 @@ func New(level config.Level, format config.Format) *slog.Logger {
 	var _level slog.Level
 
 	if err := _level.UnmarshalText([]byte(level)); err != nil {
-		panic("can't reach the log level")
+		panic("invalid level")
 	}
 
 	options := &slog.HandlerOptions{

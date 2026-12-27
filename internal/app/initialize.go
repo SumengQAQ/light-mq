@@ -9,12 +9,16 @@ import (
 )
 
 type InitializeService struct {
-	ConsumerGateway port.ConsumerGateway
+	consumerGateway port.ConsumerGateway
+}
+
+func NewInitializeService(consumerGateway port.ConsumerGateway) InitializeService {
+	return InitializeService{consumerGateway: consumerGateway}
 }
 
 func (s *InitializeService) Initialize(ctx context.Context) ([]subscription.HandlerSubscription, error) {
 	const Op = "InitializeService.Initialize"
-	subscriptions, err := s.ConsumerGateway.GetSubscriptions(ctx)
+	subscriptions, err := s.consumerGateway.GetSubscriptions(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", Op, err)
 	}
