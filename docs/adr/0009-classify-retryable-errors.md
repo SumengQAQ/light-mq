@@ -77,7 +77,7 @@ AddNewEvent 同 seq 但内容不同          ErrConflict        RetryForbidden
 AddNewEvent 已截止后又来 end           ErrDuplicateEndEvent  RetryForbidden
 AddNewEvent seq 超过结束序号           ErrEventSeqExceedsEnd RetryForbidden
 UpdateEventGroupState / GetEventGroup 找不到组  ErrNotFound   RetryForbidden
-GetEventGroupWithoutTerminal 找不到     ErrUnavailable     RetryAllowed
+GetEventGroupWithoutTerminal 找不到     ErrNotFound        RetryForbidden
 三个超时扫描无候选                     ErrUnavailable     RetryAllowed
 ```
 

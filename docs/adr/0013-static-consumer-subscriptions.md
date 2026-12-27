@@ -2,7 +2,7 @@
 
 ## 状态
 
-提议中，核心订阅规则值对象已确定，初始化流程、Handler 实体及相关测试尚待实现。
+已接受。订阅规则值对象、`Consumer` / `ConsumerGateway` 接口、`InitializeService` 的订阅收集与 `HandlerURL` 去重、`EventGroup.GetClaim` 的匹配都已落地；Handler 实体和实际投递调用尚未实现。
 
 ## 背景
 
@@ -78,12 +78,10 @@ type Rule struct {
 
 ### 四、通过 CanClaim 判断事件组是否匹配
 
-事件组提供匹配判断：
+每个 `HandlerSubscription` 提供 `CanClaim(queueID, groupName) bool`，先检查 QueueID 再匹配正则；`EventGroup.GetClaim` 按订阅列表顺序逐个调用，返回第一个匹配的 `HandlerURL`：
 
 ```go
-func (e EventGroup) CanClaim(rule Rule.Rule) bool {
-    return slices.Contains(rule.QueueIDs, e.QueueID) && rule.Regexp.MatchString(string(e.GroupName))
-}
+func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscription) (string, error)
 ```
 
 匹配过程分为两个阶段：
@@ -94,6 +92,8 @@ func (e EventGroup) CanClaim(rule Rule.Rule) bool {
 只有两个条件同时成立，事件组才符合该 Handler 的订阅规则。
 
 使用 QueueID 进行前置过滤，可以避免对不相关队列执行正则表达式匹配。
+
+全部不匹配时返回 `ErrCouldNotMatchAnyOne`。
 
 ### 五、初始化阶段构建静态路由关系
 
@@ -116,11 +116,9 @@ func (e EventGroup) CanClaim(rule Rule.Rule) bool {
 
 路由系统以 Handler 为匹配单位。
 
-对于每个待匹配的事件组，中间件根据各 Handler 对应的 Rule 判断是否满足订阅条件。
+对于每个待匹配的事件组，按订阅列表顺序逐个检查 Handler 的 Rule，第一个匹配成功的 Handler 拿到事件组，由 `GetClaim` 返回它的 `HandlerURL`。
 
-匹配成功后，将事件组交给对应 Handler 处理。
-
-一个事件组可以同时匹配多个 Handler。
+不同 Handler 的匹配范围不应重叠：重叠时只有排在前面的会匹配到，后面的永远拿不到。正则之间的重叠不好在初始化时静态检查，所以初始化只校验 `HandlerURL` 不重复，真正的归属由运行期的顺序匹配决定。
 
 不同 Handler 的订阅规则互相独立，不因它们属于同一个 Consumer 而共享匹配条件。
 
@@ -165,30 +163,29 @@ func (e EventGroup) CanClaim(rule Rule.Rule) bool {
 
 已完成：
 
-- Rule 已调整为独立值对象。
-- QueueIDs 使用切片表示。
-- Regexp 使用已编译的正则表达式指针。
-- EventGroup 已实现 CanClaim 匹配判断。
+- `Rule` 是独立值对象，`QueueIDs` 用切片，`Regexp` 用已编译的正则指针。
+- `HandlerSubscription` 包含 `Rule` 和 `HandlerURL`，`CanClaim` 按 QueueID 加正则匹配。
+- `port.Consumer` 和 `port.ConsumerGateway` 定义了订阅声明与拉取接口。
+- `LocalConsumerGateway` 收集本地 Consumer 的订阅，`RemoteConsumerGateway` 通过 HTTP 拉取 `SubscriptionDTO`。
+- `InitializeService.Initialize` 通过 `ConsumerGateway.GetSubscriptions` 收集订阅并校验 `HandlerURL` 不重复。
+- `EventGroup.GetClaim` 按顺序匹配并返回第一个匹配的 `HandlerURL`。
 
 尚待完成：
 
-- Consumer 订阅声明接口。
 - Handler 实体及实际调用地址。
-- Consumer 内多个 Handler 的订阅声明收集。
-- 初始化阶段的规则校验及路由表构建。
 - 匹配结果到实际 Handler 调用的连接。
-- 原有订阅规则相关测试的调整。
-- 多队列匹配、正则匹配及边界情况测试。
+- 初始化阶段的 `Rule` 合法性集中校验（正则已在 DTO 解析时编译）。
 - 多事件组与多 Handler 场景下的性能测试。
 
 ## 验证计划
 
-1. 验证 QueueID 不匹配时，CanClaim 返回 false。
-2. 验证 QueueID 匹配但事件组名称不匹配时，CanClaim 返回 false。
-3. 验证 QueueID 和正则表达式均匹配时，CanClaim 返回 true。
-4. 验证一个 Handler 订阅多个 Queue 时，各队列均能正确匹配。
-5. 验证一个 Consumer 可以声明多个具有不同规则的 Handler。
-6. 验证同一个事件组可以匹配多个不同 Handler。
-7. 验证初始化阶段能够发现非法订阅声明。
-8. 验证初始化完成后订阅关系保持静态。
-9. 通过压测观察不同事件组数量和 Handler 数量下的匹配开销。
+已覆盖：QueueID 与正则匹配 / 不匹配、第一个不匹配第二个匹配、初始化重复 `HandlerURL`。
+
+剩余：
+
+1. 验证一个 Handler 订阅多个 Queue 时，各队列均能正确匹配。
+2. 验证一个 Consumer 可以声明多个具有不同规则的 Handler。
+3. 验证初始化阶段能够发现非法订阅声明。
+4. 验证初始化完成后订阅关系保持静态。
+5. 验证多个 Handler 订阅重叠时的归属。
+6. 通过压测观察不同事件组数量和 Handler 数量下的匹配开销。

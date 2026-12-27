@@ -1,78 +1,96 @@
-# ADR-0006 多协程领取时在候选查询中锁定组状态
+# ADR-0006 两阶段领取：先筛选候选，再逐组处理
 
 ## 状态
 
-实施中。领取流程已明确采用检索时加锁的数据库方案；当前内存仓储已移除模拟锁和锁后复核，应用服务的事务编排、MySQL 锁定查询及并发验证尚未实现。
+实施中。应用服务已经按两阶段编排领取：`FindClaimableGroup` 只筛选候选，再对每个候选组单独开事务处理。当前每个队列只有一个领取协程，第二阶段不需要加锁；多领取协程下的精确加锁和 MySQL 实现尚未完成。
 
 ## 背景
 
 可领取的事件组必须处于 `Pending` 或 `Failed`，已有结束标记，且 `Amount == EndSeq`。组状态表是组级状态、重试次数和完整性信息的物化记录，也是数据库中同一事件组的互斥点。
 
-旧方案先普通查询得到候选组，再按组标识精确加锁并复核条件。这个方案不再作为当前实现方向：在单个领取协程的模型中，没有另一个领取者抢走该候选，为解决领取者竞争而额外设计“查找、加锁、复核”没有必要；引入多个领取协程后，先查后锁又会让多个领取者选中同一组，随后竞争同一条状态行。若第二步使用普通阻塞锁，后来的领取者会等待；即使第二步使用 `SKIP LOCKED`，也已经重复选择了同一候选，需要重新检索。
+曾经考虑在候选查询里直接用 `FOR UPDATE SKIP LOCKED`，把筛选和加锁合成一步。现在不这么做，有两个原因：
 
-因此，多领取协程直接在候选查询中取得排他锁并跳过已锁组。旧两步方案保留为设计历史，不再称为当前单协程内存仓储的实现。
+- 每个候选组要单独一个事务。候选查询如果直接锁行，锁住的候选组会共享同一个事务；一个组失败回滚会连累其他组，锁也要一直持有到所有候选都处理完。
+- 当前每个队列只有一个领取协程，没有第二个领取者来抢，第二阶段根本不需要锁。
+
+所以拆成两阶段：先查候选（不锁），再逐组处理。加锁留给以后多领取协程时再做。
 
 ## 决策
 
-### 内存仓储保留候选筛选与组装
+### 一、第一阶段：只筛选候选
 
-`MemoryRepo.FindClaimableGroup` 继续筛选符合条件的组、读取并排序事件、返回聚合。它不模拟数据库行锁，也不增加“先查候选、再精确加锁、最后复核”的领取流程。当前实现供单协程基础逻辑使用，不提供普通 `map` 的并发访问保护。
+`FindClaimableGroup` 按 `queue_id` 做普通查询，找出满足可领取条件的组，返回 `[]EventGroup`。这一步不加锁，拿到的只是“可能可领取”的候选。没有候选时返回 `ErrUnavailable`（`RetryAllowed`）。
 
-### 应用服务编排领取事务
+### 二、第二阶段：每个组单独一个事务
 
-应用服务负责事务范围内的领取、调用聚合的 `MarkProcessing`、保存组状态，以及提交后发送。数据库事务必须覆盖候选组锁定、事件读取和状态写回，不能在读取方法返回后就释放组状态行的锁。
+应用服务对每个候选组单独发起一个事务（`TransactionManager.WithinTransaction`）：
 
-这对应代码注释中“内存仓储实现不变，变的是应用服务层”的职责划分：内存候选查找不需要扩展模拟锁协议，领取事务和业务操作的衔接由应用服务编排。实际 SQL 与锁语义仍由 MySQL 仓储及事务机制提供，应用服务无法单靠调整调用顺序为普通查询补出数据库行锁。
+1. `GetEventGroup` 读取当前组
+2. `EventGroup.MarkProcessing` 校验状态迁移
+3. `UpdateEventGroupState` 写回 `Processing`
 
-### MySQL 候选查询同时加锁
-
-多个领取协程使用候选锁定查询，在同一条 `SELECT` 中筛选可领取条件并取得组状态行的排他锁，使用 `FOR UPDATE SKIP LOCKED` 跳过其他事务已锁定的行。查询返回时，候选条件和锁已经一起取得，因此不再为候选查询与加锁之间的竞争额外查询和复核一次。
+当前每个队列只有一个领取协程（`SubmitService.Scan` 按队列各起一个），同一队列没有第二个领取者和它争；不同队列的候选按 `queue_id` 隔开，互不相交。所以这一步就是普通事务，不需要显式加锁。
 
 ```sql
-START TRANSACTION;
-
-SELECT queue_id, group_name, amount, state, retry, `end`, end_seq
+-- 第一阶段：普通查询筛选候选，不加锁
+SELECT queue_id, group_name
 FROM event_state
 WHERE queue_id = ?
   AND state IN ('Pending', 'Failed')
   AND `end` = 1
   AND amount = end_seq
-ORDER BY group_name
-LIMIT 1
-FOR UPDATE SKIP LOCKED;
+ORDER BY group_name;
 
--- 同一事务内读取该组事件、执行聚合迁移并写回 Processing。
--- 提交事务后才发送给固定逻辑消费者。
+-- 第二阶段：每个候选组单独一个事务
+START TRANSACTION;
+
+SELECT queue_id, group_name, amount, state, retry, `end`, end_seq
+FROM event_state
+WHERE queue_id = ? AND group_name = ?;
+-- 单领取协程下不需要 FOR UPDATE；多领取协程时这里改成 FOR UPDATE
+
+UPDATE event_state
+SET state = 'Processing', updated_at = CURRENT_TIMESTAMP
+WHERE queue_id = ? AND group_name = ?;
+
+COMMIT;
 ```
 
-`SKIP LOCKED` 作用于组状态行，不用于逐行跳过组内事件，否则可能返回半组事件。筛选和加锁同时完成也不意味着执行过程天然只锁一行；查询索引、扫描范围和实际锁范围仍需在 MySQL 实现时检查。
+### 以后多个领取协程时
 
-## 并发边界
+如果以后同一个队列也要多个领取协程并行领取，第二阶段再加锁：按 `(queue_id, group_name)` 精确 `SELECT ... FOR UPDATE` 锁定这一组的状态行，锁住后确认状态仍可领取再迁移。
 
-单个领取协程只排除了领取者之间的竞争，并不表示生产写入、超时扫描和结果落库都没有并发。数据库中修改同组数据的路径仍需遵守组级事务和互斥规则。尤其是 ADR-0010 的超时扫描先取得到期候选、之后加载当前聚合，它与这里的候选锁定查询不同，仍要在持锁加载后判断超时条件是否成立。
+第一阶段依然不加锁。多个领取协程可能拿到同一批候选；第二阶段加锁后，后到的协程会等锁，拿到锁时状态已经不是 `Pending` 或 `Failed`，`MarkProcessing` 返回 `ErrInvalidStateTransition`，跳过这一组。
 
-## 多领取协程的目标时序
+`SKIP LOCKED` 用不上：锁是按组精确的，等锁只等一个组。读取事件时也不逐行 `SKIP LOCKED`，否则可能读到半个组。
 
 ```mermaid
 sequenceDiagram
-    participant A1 as 领取应用服务一
-    participant A2 as 领取应用服务二
-    participant DB as MySQL 仓储与事务
+    participant A1 as 领取协程一
+    participant A2 as 领取协程二
+    participant DB as MySQL
 
-    A1->>DB: 开启事务并执行候选锁定查询
-    DB-->>A1: 返回组 G，事务已持有组状态行锁
-    A2->>DB: 开启事务并执行候选锁定查询
-    DB-->>A2: SKIP LOCKED 跳过 G，返回组 H
-    A1->>A1: 调用 G.MarkProcessing
-    A1->>DB: 保存 G 的组状态并提交
-    A2->>A2: 调用 H.MarkProcessing
-    A2->>DB: 保存 H 的组状态并提交
-    Note over A1,A2: 各自在提交成功后发送事件组
+    Note over A1,A2: 第一阶段：普通查询筛选候选（不加锁）
+    A1->>DB: 查询可领取组
+    DB-->>A1: [G, H]
+    A2->>DB: 查询可领取组
+    DB-->>A2: [G, H]
+
+    Note over A1,A2: 第二阶段：每个组单独一个事务（多协程时加 FOR UPDATE）
+    A1->>DB: BEGIN，SELECT G ... FOR UPDATE
+    DB-->>A1: 拿到 G 的状态行锁
+    A2->>DB: BEGIN，SELECT G ... FOR UPDATE
+    Note over A2: 等 A1 提交
+    A1->>A1: G.MarkProcessing()
+    A1->>DB: UPDATE G → Processing，COMMIT
+    DB-->>A2: 拿到锁，读到 state = Processing
+    A2->>A2: MarkProcessing() 失败，跳过 G
+    A2->>DB: ROLLBACK
 ```
 
 ## 当前实现与待完成事项
 
-- 内存仓储已移除模拟锁的实际操作和锁后状态复核，保留候选筛选与聚合组装。
-- 应用服务的领取事务编排、MySQL 仓储和候选锁定查询仍待实现。
-- MySQL 索引、锁范围以及多个领取者与写入、超时处理之间的并发行为尚未验证。
-- 当前规约使用 `in_reading` 抽象领取临界区，本次不修改规约，也不把具体 SQL 锁策略描述成已被规约验证。
+- `SubmitService.scan` 按两阶段实现：`FindClaimableGroup` 返回候选，再对每个组 `WithinTransaction`：`GetEventGroup → MarkProcessing → UpdateEventGroupState`，事务里没有显式锁。
+- 组处理失败且错误可重试（`RetryAllowed`）时记日志继续下一个组；其余错误让循环返回。
+- 内存仓储不做锁模拟，也不模拟等待。
+- 多领取协程的精确加锁、MySQL 事务实现和并发验证待实现。

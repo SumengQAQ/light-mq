@@ -99,7 +99,7 @@ func TestApplyResultServiceHandleResult(t *testing.T) {
 			maxRetry:  2,
 			wantState: state.Success,
 			wantRetry: 0,
-			wantErr:   repository.ErrUnavailable,
+			wantErr:   repository.ErrNotFound,
 		},
 	}
 

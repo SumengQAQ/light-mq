@@ -318,8 +318,8 @@ func (m *MemoryRepo) GetEventGroupWithoutTerminal(
 	if eventGroupStateDB == nil {
 		return event_group.EventGroup{}, fault.OpError{
 			Op:    Op,
-			Err:   ErrUnavailable,
-			Retry: config.RetryAllowed,
+			Err:   ErrNotFound,
+			Retry: config.RetryForbidden,
 		}
 	}
 
