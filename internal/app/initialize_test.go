@@ -18,9 +18,10 @@ func (f fakeConsumerGateway) GetSubscriptions(ctx context.Context) ([]subscripti
 }
 
 func TestInitializeServiceInitialize(t *testing.T) {
+	noopSend := func(ctx context.Context, data any) error { return nil }
 	subscriptions := []subscription.HandlerSubscription{
-		{HandlerURL: "http://handler-a"},
-		{HandlerURL: "http://handler-b"},
+		{Send: noopSend},
+		{Send: noopSend},
 	}
 
 	t.Run("正常返回订阅", func(t *testing.T) {
@@ -42,19 +43,6 @@ func TestInitializeServiceInitialize(t *testing.T) {
 		_, err := svc.Initialize(context.Background())
 		if !errors.Is(err, errGateway) {
 			t.Fatalf("期望 %v，实际 %v", errGateway, err)
-		}
-	})
-
-	t.Run("重复的 HandlerURL", func(t *testing.T) {
-		dup := []subscription.HandlerSubscription{
-			{HandlerURL: "http://handler-a"},
-			{HandlerURL: "http://handler-a"},
-		}
-		svc := NewInitializeService(fakeConsumerGateway{subscriptions: dup})
-
-		_, err := svc.Initialize(context.Background())
-		if !errors.Is(err, ErrDuplicateHandlerURL) {
-			t.Fatalf("期望 ErrDuplicateHandlerURL，实际 %v", err)
 		}
 	})
 }

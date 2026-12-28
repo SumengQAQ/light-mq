@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,16 +28,16 @@ type requestResult struct {
 	Err error
 }
 
-func (g RemoteConsumerGateway) GetSubscriptions(
+func (r RemoteConsumerGateway) GetSubscriptions(
 	ctx context.Context,
 ) ([]subscription.HandlerSubscription, error) {
 	const Op = "RemoteConsumerGateway.GetSubscriptions"
 
-	resultChan := make(chan requestResult, len(g.hosts))
+	resultChan := make(chan requestResult, len(r.hosts))
 
 	var wg sync.WaitGroup
 
-	for _, host := range g.hosts {
+	for _, host := range r.hosts {
 		wg.Add(1)
 
 		go func(host string) {
@@ -57,8 +58,16 @@ func (g RemoteConsumerGateway) GetSubscriptions(
 				return
 			}
 
-			resp, err := g.client.Do(req)
+			resp, err := r.client.Do(req)
 			if err != nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					resultChan <- requestResult{
+						Err: fmt.Errorf("host %s: %w",
+							host,
+							ErrTimeout,
+						)}
+					return
+				}
 				resultChan <- requestResult{
 					Err: fmt.Errorf("host %s: %w",
 						host,
@@ -82,10 +91,7 @@ func (g RemoteConsumerGateway) GetSubscriptions(
 
 			if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 				resultChan <- requestResult{
-					Err: fmt.Errorf("try to decode but fail %s: %w",
-						resp.Body,
-						ErrDecode,
-					),
+					Err: fmt.Errorf("try to decode but fail: %w", ErrDecode),
 				}
 			} else {
 				resultChan <- requestResult{DTO: result}
@@ -151,7 +157,7 @@ func (g RemoteConsumerGateway) GetSubscriptions(
 				QueueIDs: queueIDs,
 				Regexp:   re,
 			},
-			HandlerURL: elem.HandlerURL,
+			Send: r.Send(elem.HandlerURL),
 		})
 	}
 
@@ -164,4 +170,67 @@ func (g RemoteConsumerGateway) GetSubscriptions(
 	}
 
 	return result, nil
+}
+
+func (r RemoteConsumerGateway) Send(handlerURL string) func(context.Context, any) error {
+	return func(ctx context.Context, data any) error {
+		const Op = "RemoteGateway.Send"
+
+		// 1. 序列化 JSON
+		body, err := json.Marshal(data)
+		if err != nil {
+			return fault.OpError{
+				Op:    Op,
+				Err:   fmt.Errorf("%w: %v", ErrEncode, err),
+				Retry: config.RetryForbidden,
+			}
+		}
+
+		// 2. 创建 HTTP 请求
+		req, err := http.NewRequestWithContext(
+			ctx,
+			http.MethodPost,
+			handlerURL,
+			bytes.NewReader(body),
+		)
+		if err != nil {
+			return fault.OpError{
+				Op:    Op,
+				Err:   ErrRequestBuild,
+				Retry: config.RetryForbidden,
+			}
+		}
+
+		// 3. 设置请求头
+		req.Header.Set("Content-Type", "application/json")
+
+		// 4. 发送请求
+		resp, err := r.client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return fault.OpError{
+					Op:    Op,
+					Err:   ErrTimeout,
+					Retry: config.RetryAllowed,
+				}
+			}
+			return fault.OpError{
+				Op:    Op,
+				Err:   ErrRequest,
+				Retry: config.RetryAllowed,
+			}
+		}
+		defer resp.Body.Close()
+
+		// 5. 检查 HTTP 状态码
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fault.OpError{
+				Op:    Op,
+				Err:   fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode),
+				Retry: config.RetryForbidden,
+			}
+		}
+
+		return nil
+	}
 }

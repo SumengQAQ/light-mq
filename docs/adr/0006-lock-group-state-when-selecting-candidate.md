@@ -29,7 +29,7 @@
 2. `EventGroup.MarkProcessing` 校验状态迁移
 3. `UpdateEventGroupState` 写回 `Processing`
 
-当前每个队列只有一个领取协程（`SubmitService.Scan` 按队列各起一个），同一队列没有第二个领取者和它争；不同队列的候选按 `queue_id` 隔开，互不相交。所以这一步就是普通事务，不需要显式加锁。
+当前每个队列只有一个领取协程（`SubmitService.ScanAndSubmit` 按队列各起一个），同一队列没有第二个领取者和它争；不同队列的候选按 `queue_id` 隔开，互不相交。所以这一步就是普通事务，不需要显式加锁。
 
 ```sql
 -- 第一阶段：普通查询筛选候选，不加锁

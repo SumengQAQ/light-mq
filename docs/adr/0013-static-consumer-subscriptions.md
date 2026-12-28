@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受。订阅规则值对象、`Consumer` / `ConsumerGateway` 接口、`InitializeService` 的订阅收集与 `HandlerURL` 去重、`EventGroup.GetClaim` 的匹配都已落地；Handler 实体和实际投递调用尚未实现。
+已接受。订阅规则值对象、`Consumer` / `ConsumerGateway` 接口、`InitializeService` 的订阅收集、`EventGroup.GetClaim` 的匹配以及远程 `Send` 都已落地；本地消费者的 `Send` 示例和测试尚未补齐。
 
 ## 背景
 
@@ -45,8 +45,8 @@ type Consumer interface {
 }
 
 type HandlerSubscription struct {
-    Rule    Rule
-    Handler Handler
+    Rule Rule
+    Send func(context.Context, any) error
 }
 ```
 
@@ -78,10 +78,10 @@ type Rule struct {
 
 ### 四、通过 CanClaim 判断事件组是否匹配
 
-每个 `HandlerSubscription` 提供 `CanClaim(queueID, groupName) bool`，先检查 QueueID 再匹配正则；`EventGroup.GetClaim` 按订阅列表顺序逐个调用，返回第一个匹配的 `HandlerURL`：
+每个 `HandlerSubscription` 提供 `CanClaim(queueID, groupName) bool`，先检查 QueueID 再匹配正则；`EventGroup.GetClaim` 按订阅列表顺序逐个调用，返回第一个匹配的 `Send` 函数：
 
 ```go
-func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscription) (string, error)
+func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscription) (func(context.Context, any) error, error)
 ```
 
 匹配过程分为两个阶段：
@@ -116,9 +116,9 @@ func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscrip
 
 路由系统以 Handler 为匹配单位。
 
-对于每个待匹配的事件组，按订阅列表顺序逐个检查 Handler 的 Rule，第一个匹配成功的 Handler 拿到事件组，由 `GetClaim` 返回它的 `HandlerURL`。
+对于每个待匹配的事件组，按订阅列表顺序逐个检查 Handler 的 Rule，第一个匹配成功的 Handler 拿到事件组，由 `GetClaim` 返回它的 `Send` 函数。
 
-不同 Handler 的匹配范围不应重叠：重叠时只有排在前面的会匹配到，后面的永远拿不到。正则之间的重叠不好在初始化时静态检查，所以初始化只校验 `HandlerURL` 不重复，真正的归属由运行期的顺序匹配决定。
+不同 Handler 的匹配范围不应重叠：重叠时只有排在前面的会匹配到，后面的永远拿不到。正则之间的重叠不好在初始化时静态检查，所以初始化不做去重校验，真正的归属由运行期的顺序匹配决定。
 
 不同 Handler 的订阅规则互相独立，不因它们属于同一个 Consumer 而共享匹配条件。
 
@@ -139,6 +139,44 @@ func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscrip
 
 当前不为了尚未验证的性能问题提前增加路由系统复杂度。
 
+### 八、发送由 HandlerSubscription 携带的 Send 完成
+
+`GetClaim` 返回的不是地址，而是 `HandlerSubscription` 上的 `Send func(context.Context, any) error`：
+
+```go
+type HandlerSubscription struct {
+    Rule
+    Send func(context.Context, any) error
+}
+```
+
+调用方只认这个签名，不关心 Handler 在本地还是远程：
+
+- 本地：`Send` 就是消费者自己提供的函数，`LocalConsumerGateway` 原样收集
+- 远程：`RemoteConsumerGateway.GetSubscriptions` 从 `SubscriptionDTO` 拿到 `handler_url`，用 `Send(handlerURL)` 生成闭包，把 `data` 序列化成 JSON，带上 `Content-Type: application/json` POST 过去；响应不是 2xx 就算失败
+
+调用点在 `SubmitService.ScanAndSubmit` 的事务里：
+
+```
+GetEventGroup → MarkProcessing → GetClaim（拿 Send）→ Send(ctx, eventGroup) → UpdateEventGroupState
+```
+
+远程 `Send` 的错误统一用 `fault.OpError` 包装，`Op` 是 `RemoteGateway.Send`：
+
+| 出错点 | Err | Retry |
+| --- | --- | --- |
+| `json.Marshal` 失败 | `ErrEncode` | `RetryForbidden` |
+| 创建请求失败 | `ErrRequestBuild` | `RetryForbidden` |
+| `Do` 超时 | `ErrTimeout` | `RetryAllowed` |
+| `Do` 其他失败 | `ErrRequest` | `RetryAllowed` |
+| 响应非 2xx | `ErrBadStatus` | `RetryForbidden` |
+
+`ErrTimeout`、`ErrRequest`、`ErrBadStatus` 与仓储共享同一个语义，值统一定义在 `internal/infra/errors.go`，`gateway` 和 `repository` 各自用别名引用。
+
+`ErrTimeout` 和 `ErrRequest` 标成 `RetryAllowed` 有一个前提：**消费者已经做了幂等处理**。投递语义是至少一次，发送超时或失败后重试，同一个事件组会被重复投递一次；如果消费者没有幂等能力，重试就会造成重复消费。所以消费者有没有幂等，决定了超时之后能不能重试；拿不准的时候不要标 `RetryAllowed`，留给 `RetryUnknown`。
+
+`RetryUnknown` 就是为这种“要看上下文才能定”的情况留的。
+
 ## 影响
 
 ### 正面影响
@@ -150,6 +188,7 @@ func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscrip
 - 正则匹配在应用层完成，避免数据库承担复杂匹配逻辑。
 - 初始化阶段完成订阅关系构建，运行期间不需要动态维护订阅状态。
 - Rule 成为独立值对象，便于测试、复用和后续扩展。
+- 本地和远程 Handler 共用同一个 `Send` 签名，应用服务不需要区分。
 
 ### 负面影响
 
@@ -158,28 +197,29 @@ func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscrip
 - 不支持运行期间动态修改订阅规则。
 - 初始化阶段需要收集和校验全部 Handler 的订阅声明。
 - Consumer 与中间件之间需要遵循约定的订阅声明接口。
+- `Send` 是函数值，不能序列化也不能比较，不能靠它做去重或持久化。
 
 ## 当前实现与差距
 
 已完成：
 
 - `Rule` 是独立值对象，`QueueIDs` 用切片，`Regexp` 用已编译的正则指针。
-- `HandlerSubscription` 包含 `Rule` 和 `HandlerURL`，`CanClaim` 按 QueueID 加正则匹配。
+- `HandlerSubscription` 包含 `Rule` 和 `Send` 函数，`CanClaim` 按 QueueID 加正则匹配。
 - `port.Consumer` 和 `port.ConsumerGateway` 定义了订阅声明与拉取接口。
-- `LocalConsumerGateway` 收集本地 Consumer 的订阅，`RemoteConsumerGateway` 通过 HTTP 拉取 `SubscriptionDTO`。
-- `InitializeService.Initialize` 通过 `ConsumerGateway.GetSubscriptions` 收集订阅并校验 `HandlerURL` 不重复。
-- `EventGroup.GetClaim` 按顺序匹配并返回第一个匹配的 `HandlerURL`。
+- `LocalConsumerGateway` 收集本地 Consumer 的订阅，`RemoteConsumerGateway` 通过 HTTP 拉取 `SubscriptionDTO`，并为每个 Handler 生成 HTTP POST 的 `Send`。
+- `InitializeService.Initialize` 通过 `ConsumerGateway.GetSubscriptions` 收集订阅。
+- `EventGroup.GetClaim` 按顺序匹配并返回第一个匹配的 `Send`。
+- `SubmitService.ScanAndSubmit` 在事务里 `GetClaim` 后调用 `Send`。
 
 尚待完成：
 
-- Handler 实体及实际调用地址。
-- 匹配结果到实际 Handler 调用的连接。
+- 本地 Consumer 的 `Send` 实现示例和测试。
 - 初始化阶段的 `Rule` 合法性集中校验（正则已在 DTO 解析时编译）。
 - 多事件组与多 Handler 场景下的性能测试。
 
 ## 验证计划
 
-已覆盖：QueueID 与正则匹配 / 不匹配、第一个不匹配第二个匹配、初始化重复 `HandlerURL`。
+已覆盖：QueueID 与正则匹配 / 不匹配、第一个不匹配第二个匹配。
 
 剩余：
 

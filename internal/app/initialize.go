@@ -22,14 +22,5 @@ func (s *InitializeService) Initialize(ctx context.Context) ([]subscription.Hand
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", Op, err)
 	}
-
-	seen := map[string]struct{}{}
-	for _, elem := range subscriptions {
-		if _, exist := seen[elem.HandlerURL]; exist {
-			return nil, fmt.Errorf("%s: %w", Op, ErrDuplicateHandlerURL)
-		}
-		seen[elem.HandlerURL] = struct{}{}
-	}
-
 	return subscriptions, nil
 }

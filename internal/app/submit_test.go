@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"errors"
+	"regexp"
 	"testing"
 	"time"
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/infra/repository"
 )
@@ -27,6 +29,7 @@ func TestSubmitServiceAddEvent(t *testing.T) {
 			1,
 			5*time.Millisecond,
 			newTestLogger(),
+			nil,
 		)
 		return repo, mt, svc
 	}
@@ -103,6 +106,16 @@ func TestSubmitServiceScan(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	subscriptions := []subscription.HandlerSubscription{
+		{
+			Rule: subscription.Rule{
+				QueueIDs: []types.QueueID{types.QueueID(1)},
+				Regexp:   regexp.MustCompile("group1"),
+			},
+			Send: func(ctx context.Context, data any) error { return nil },
+		},
+	}
+
 	svc := NewSubmitService(
 		repo,
 		repository.MemoryTransactionManager{},
@@ -110,6 +123,7 @@ func TestSubmitServiceScan(t *testing.T) {
 		1,
 		5*time.Millisecond,
 		newTestLogger(),
+		subscriptions,
 	)
 
 	scanCtx, cancel := context.WithCancel(ctx)
@@ -117,7 +131,7 @@ func TestSubmitServiceScan(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- svc.Scan(scanCtx)
+		done <- svc.ScanAndSubmit(scanCtx)
 	}()
 
 	waitForGroupState(t, repo, id, state.Processing)

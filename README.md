@@ -45,10 +45,10 @@ TLA+ 用来在有限模型里检查动作交错，找状态机和并发时序中
 ## 当前能跑什么
 
 - `SubmitService.AddEvent`：写事件、维护序号计时表，收到结束事件时清理超界计时
-- `SubmitService.Scan`：按队列定时领取可处理的事件组，事务内把状态改成 `Processing`
+- `SubmitService.ScanAndSubmit`：按队列定时领取可处理的事件组，事务内 `MarkProcessing`、调用 `GetClaim` 拿到 `Send` 并发送，再写回 `Processing`
 - `ApplyResultService.HandleResult`：按状态机把处理结果写回组状态
 - `TimeoutService`：三类超时扫描——未到达序号、`Pending` 超时、`Processing` 超时
-- `InitializeService`：从 `ConsumerGateway` 拉取订阅并校验重复的 `HandlerURL`
+- `InitializeService`：从 `ConsumerGateway` 拉取订阅列表
 - `MemoryRepo` + `MemoryTransactionManager`：内存版仓储和事务，测试全部基于它
 - `MySQLRepo`：方法都还是 `panic("implement me")`
 
@@ -82,7 +82,7 @@ stateDiagram-v2
 
 项目不依赖 Go 进程内的全局锁来保证跨协程、跨实例的一致性。事件组的领取和状态更新交给数据库事务和行级排他锁。
 
-当前应用层的接入方式是 `SubmitService.Scan`：为每个队列起一个协程，按 `scanInterval` 调 `Repository.FindClaimableGroup(queueID)`，拿到 `[]EventGroup` 后在事务里依次 `GetEventGroup`、`MarkProcessing`、`UpdateEventGroupState`。
+当前应用层的接入方式是 `SubmitService.ScanAndSubmit`：为每个队列起一个协程，按 `scanInterval` 调 `Repository.FindClaimableGroup(queueID)`，拿到 `[]EventGroup` 后在事务里依次 `GetEventGroup`、`MarkProcessing`、`GetClaim` 取得发送函数并调用、`UpdateEventGroupState`。
 
 `MemoryRepo` 只做单协程的候选筛选与组装，不模拟行锁。领取分两阶段：先普通查询筛出候选，再对每个候选组单独开事务处理，组与组互不影响。当前每个队列只有一个领取协程，第二阶段不需要加锁；多领取协程时再按组精确 `FOR UPDATE`。见 [ADR-0006](./docs/adr/0006-lock-group-state-when-selecting-candidate.md)。
 
@@ -92,9 +92,9 @@ stateDiagram-v2
 
 消费者不主动抢事件组，而是由中间件按订阅规则把事件组投递给匹配的 Handler。
 
-- 每个 `HandlerSubscription` 由 `Rule`（`QueueIDs` 加一个正则）和 `HandlerURL` 组成
-- 初始化时 `InitializeService` 通过 `ConsumerGateway` 收集全部订阅，`HandlerURL` 重复就返回 `ErrDuplicateHandlerURL`
-- 运行期由 `EventGroup.GetClaim(subscriptions)` 返回第一个匹配的 `HandlerURL`
+- 每个 `HandlerSubscription` 由 `Rule`（`QueueIDs` 加一个正则）和 `Send`（`func(context.Context, any) error`）组成：本地是函数调用，远程是 HTTP POST
+- 初始化时 `InitializeService` 通过 `ConsumerGateway` 收集全部订阅，运行期不再变化
+- 运行期由 `EventGroup.GetClaim(subscriptions)` 按顺序匹配，返回第一个匹配的 `Send`
 
 完整设计见 [ADR-0013](./docs/adr/0013-static-consumer-subscriptions.md)。消费者归属固定、重试不换消费者的结论见 [ADR-0003](./docs/adr/0003-sticky-consumer-for-group-retry.md)。
 
@@ -124,7 +124,7 @@ stateDiagram-v2
 flowchart TB
     subgraph app[应用服务]
         I[InitializeService]
-        S[SubmitService<br/>AddEvent / Scan]
+        S[SubmitService<br/>AddEvent / ScanAndSubmit]
         A[ApplyResultService<br/>HandleResult]
         T[TimeoutService<br/>三类超时扫描]
     end

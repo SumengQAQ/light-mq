@@ -1,6 +1,8 @@
 package event_group
 
 import (
+	"context"
+
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
@@ -113,16 +115,20 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 	}
 }
 
-func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscription) (string, error) {
-	const Op = "EventGroup.Claim"
+func (e EventGroup) GetClaim(
+	handlerSubscriptions []subscription.HandlerSubscription,
+) (func(context.Context, any) error, error) {
+	const Op = "EventGroup.GetClaim"
 	for _, elem := range handlerSubscriptions {
 		if elem.CanClaim(e.QueueID, e.GroupName) {
-			return elem.HandlerURL, nil
+			return elem.Send, nil
 		}
 	}
-	return "", fault.OpError{
-		Op:    Op,
-		Err:   ErrCouldNotMatchAnyOne,
-		Retry: config.RetryForbidden,
-	}
+	return func(ctx context.Context, data any) error {
+			return nil
+		}, fault.OpError{
+			Op:    Op,
+			Err:   ErrCouldNotMatchAnyOne,
+			Retry: config.RetryForbidden,
+		}
 }

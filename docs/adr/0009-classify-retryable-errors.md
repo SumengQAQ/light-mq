@@ -52,7 +52,7 @@ const (
 )
 ```
 
-用独立枚举而不是 bool，因为错误类型和是否可重试不一定一一对应。同一个 `ErrConflict` 在不同操作里以后可能给出不同结论。`RetryUnknown` 是零值，表示还没判断。
+用独立枚举而不是 bool，因为错误类型和是否可重试不一定一一对应。同一个 `ErrConflict` 在不同操作里以后可能给出不同结论。`RetryUnknown` 是零值，表示还没判断——比如发送超时后能不能重试，取决于消费者有没有做幂等（见 [ADR-0013](./0013-static-consumer-subscriptions.md)），这种要看上下文才能定下来的情况就留给它。
 
 ### 禁止嵌套
 
@@ -61,7 +61,7 @@ const (
 ### 哨兵错误按层归属
 
 - 领域层：`event/errors.go`、`event_group/errors.go`、`state/errors.go`
-- 基础设施层：`repository/errors.go` 的 `ErrNotFound`、`ErrAlreadyExists`、`ErrInvalidState`、`ErrConflict`、`ErrTimeout`、`ErrUnavailable`
+- 基础设施层：`internal/infra/errors.go` 的 `ErrNotFound`、`ErrAlreadyExists`、`ErrInvalidState`、`ErrConflict`、`ErrTimeout`、`ErrUnavailable`、`ErrBadResponse`。`repository` 和 `gateway` 用别名复用这些错误值，`gateway` 另有自己特有的 `ErrRequestBuild`、`ErrEncode`、`ErrDecode`
 
 `OpError.Err` 指向其中一个。原来应用服务层的 `EventServiceError` 和 `CanDistinguishRetryable` 已删除，`app` 不再定义自己的错误类型。
 
@@ -81,6 +81,16 @@ GetEventGroupWithoutTerminal 找不到     ErrNotFound        RetryForbidden
 三个超时扫描无候选                     ErrUnavailable     RetryAllowed
 ```
 
+网关层 `Send`：
+
+```
+marshal 失败                           ErrEncode          RetryForbidden
+NewRequestWithContext 失败             ErrRequestBuild    RetryForbidden
+Do 超时（context.DeadlineExceeded）    ErrTimeout         RetryAllowed
+Do 其他失败                            ErrRequest         RetryAllowed
+状态码非 2xx                           ErrBadStatus       RetryForbidden
+```
+
 领域层：
 
 ```
@@ -89,7 +99,7 @@ ErrNoEventsInEventGroup    RetryForbidden
 ErrInvalidStateTransition  RetryForbidden
 ```
 
-`ErrInvalidState` 和 `ErrTimeout` 已定义，暂时没有使用。
+`repository` 里的 `ErrInvalidState` 和 `ErrTimeout` 暂时没有使用；`ErrTimeout` 在网关的 `Send` 里使用，`ErrBadResponse` 只在网关使用。
 
 ## 影响
 

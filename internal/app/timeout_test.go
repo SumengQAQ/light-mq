@@ -101,6 +101,7 @@ func TestTimeoutServiceHandleUnreachedTimeout(t *testing.T) {
 		1,
 		5*time.Millisecond,
 		newTestLogger(),
+		nil,
 	)
 	if err := submitSvc.AddEvent(ctx, "m1", id, 2, false, []byte("x"), time.Second); err != nil {
 		t.Fatal(err)

@@ -12,18 +12,20 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
 type SubmitService struct {
-	repo         port.Repository
-	txManager    port.TransactionManager
-	timeAbstract port.Time
-	queueNum     int
-	scanInterval time.Duration
-	logger       *slog.Logger
+	repo                 port.Repository
+	txManager            port.TransactionManager
+	timeAbstract         port.Time
+	queueNum             int
+	scanInterval         time.Duration
+	logger               *slog.Logger
+	handlerSubscriptions []subscription.HandlerSubscription
 }
 
 func NewSubmitService(
@@ -33,18 +35,20 @@ func NewSubmitService(
 	queueNum int,
 	scanInterval time.Duration,
 	logger *slog.Logger,
+	handlerSubscriptions []subscription.HandlerSubscription,
 ) SubmitService {
 	return SubmitService{
-		repo:         repo,
-		txManager:    txManager,
-		timeAbstract: timeAbstract,
-		queueNum:     queueNum,
-		scanInterval: scanInterval,
-		logger:       logger,
+		repo:                 repo,
+		txManager:            txManager,
+		timeAbstract:         timeAbstract,
+		queueNum:             queueNum,
+		scanInterval:         scanInterval,
+		logger:               logger,
+		handlerSubscriptions: handlerSubscriptions,
 	}
 }
 
-func (e SubmitService) AddEvent(
+func (s SubmitService) AddEvent(
 	ctx context.Context,
 	eventID types.EventID,
 	identifier event_group_id.EventGroupID,
@@ -64,12 +68,12 @@ func (e SubmitService) AddEvent(
 		return err
 	}
 
-	return e.txManager.WithinTransaction(
+	return s.txManager.WithinTransaction(
 		ctx,
-		e.repo,
+		s.repo,
 		func(ctx context.Context, repo port.Repository) error {
 			var err error
-			err = repo.AddNewEvent(ctx, newEvent, e.timeAbstract)
+			err = repo.AddNewEvent(ctx, newEvent, s.timeAbstract)
 			if err != nil {
 				return err
 			}
@@ -78,7 +82,7 @@ func (e SubmitService) AddEvent(
 			err = repo.EnableEventTimer(
 				ctx,
 				identifier,
-				e.timeAbstract,
+				s.timeAbstract,
 				seq,
 				unreachedTimeout,
 			)
@@ -93,15 +97,15 @@ func (e SubmitService) AddEvent(
 	)
 }
 
-func (e SubmitService) Scan(ctx context.Context) error {
+func (s SubmitService) ScanAndSubmit(ctx context.Context) error {
 	scanCtx, cancel := context.WithCancel(ctx)
-	errChan := make(chan error, e.queueNum)
+	errChan := make(chan error, s.queueNum)
 
 	defer cancel()
 
 	var wg sync.WaitGroup
 
-	for i := 1; i <= e.queueNum; i++ {
+	for i := 1; i <= s.queueNum; i++ {
 		queueID := types.QueueID(i)
 
 		wg.Add(1)
@@ -109,7 +113,7 @@ func (e SubmitService) Scan(ctx context.Context) error {
 		go func() {
 			defer wg.Done()
 
-			err := e.scan(scanCtx, queueID)
+			err := s.scanAndSubmit(scanCtx, queueID)
 			if err == nil || errors.Is(err, context.Canceled) {
 				return
 			}
@@ -130,15 +134,12 @@ func (e SubmitService) Scan(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (e SubmitService) scan(
-	ctx context.Context,
-	queueID types.QueueID,
-) (err error) {
-	ticker := time.NewTicker(e.scanInterval)
+func (s SubmitService) scanAndSubmit(ctx context.Context, queueID types.QueueID) (err error) {
+	ticker := time.NewTicker(s.scanInterval)
 	defer ticker.Stop()
 	defer func() {
 		if err != nil {
-			err = fmt.Errorf("SubmitService.scan: %w", err)
+			err = fmt.Errorf("SubmitService.scanAndSubmit: %w", err)
 		}
 	}()
 
@@ -151,7 +152,10 @@ func (e SubmitService) scan(
 		if err != nil {
 			return err
 		}
-		return repo.UpdateEventGroupState(ctx, eventGroup, e.timeAbstract)
+		if err := s.submit(ctx, eventGroup); err != nil {
+			return err
+		}
+		return repo.UpdateEventGroupState(ctx, eventGroup, s.timeAbstract)
 	}
 
 	isRetryable := func(err error) bool {
@@ -165,14 +169,14 @@ func (e SubmitService) scan(
 			return nil
 
 		case <-ticker.C:
-			eventGroups, err := e.repo.FindClaimableGroup(
+			eventGroups, err := s.repo.FindClaimableGroup(
 				ctx,
 				queueID,
 			)
 
 			if err != nil {
 				if isRetryable(err) {
-					e.logger.WarnContext(
+					s.logger.WarnContext(
 						ctx,
 						"failed to find claimable event group, will retry",
 						"queue_id", queueID,
@@ -186,9 +190,9 @@ func (e SubmitService) scan(
 			}
 
 			for _, eventGroup := range eventGroups {
-				err := e.txManager.WithinTransaction(
+				err := s.txManager.WithinTransaction(
 					ctx,
-					e.repo,
+					s.repo,
 					func(ctx context.Context, repo port.Repository) error {
 						return singleTransaction(ctx, repo, eventGroup)
 					},
@@ -198,7 +202,7 @@ func (e SubmitService) scan(
 					if isRetryable(err) {
 						// 当前事件组失败，事务已经回滚
 						// 继续尝试下一个事件组
-						e.logger.WarnContext(
+						s.logger.WarnContext(
 							ctx,
 							"failed to claim event group, will retry",
 							"event_group_id", eventGroup.EventGroupID,
@@ -213,4 +217,12 @@ func (e SubmitService) scan(
 			}
 		}
 	}
+}
+
+func (s SubmitService) submit(ctx context.Context, eventGroup event_group.EventGroup) error {
+	sendFunc, err := eventGroup.GetClaim(s.handlerSubscriptions)
+	if err != nil {
+		return err
+	}
+	return sendFunc(ctx, eventGroup)
 }

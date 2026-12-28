@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"context"
 	"regexp"
 	"slices"
 
@@ -18,7 +19,7 @@ func (s Rule) canClaim(queueID types.QueueID, groupName types.GroupName) bool {
 
 type HandlerSubscription struct {
 	Rule
-	HandlerURL string
+	Send func(context.Context, any) error
 }
 
 func (s HandlerSubscription) CanClaim(queueID types.QueueID, groupName types.GroupName) bool {

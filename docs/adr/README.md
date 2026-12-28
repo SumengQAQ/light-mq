@@ -18,7 +18,7 @@
 | [ADR-0010](./0010-handle-group-timeouts.md) | 以序号计时与组级锁定查询处理超时 | 已接受 | 三条超时路径的设计已确定，聚合入口已建立，仓储实现和测试仍在完善 |
 | [ADR-0011](./0011-refine-database-model-from-state-machine.md) | 按事件组状态机与数据库行为分层重构 TLA+ 规约 | 已接受 | 单组数据库模型已通过安全性精化检查，超时与锁待建模 |
 | [ADR-0012](./0012-complete-concurrent-database-formal-verification.md) | 完成并发数据库行为的阶段性形式化验证 | 已接受 | 核心状态机、抽象数据库及并发数据库规约已通过 TLC 模型检查；本阶段形式化工作告一段落，后续以数据库实现和并发测试为主 |
-| [ADR-0013](./0013-static-consumer-subscriptions.md) | 由消费者声明静态订阅规则并在初始化时构建路由表 | 已接受 | 订阅值对象、Consumer / ConsumerGateway、InitializeService 的收集与 HandlerURL 去重、GetClaim 匹配已实现；Handler 实体和实际调用待实现 |
+| [ADR-0013](./0013-static-consumer-subscriptions.md) | 由消费者声明静态订阅规则并在初始化时构建路由表 | 已接受 | 订阅值对象、Consumer / ConsumerGateway、InitializeService 收集、GetClaim 匹配与远程 Send 已实现；本地 Send 示例和测试待补 |
 
 ## 按状态查看
 
@@ -34,7 +34,7 @@
 - **ADR-0010**：缺失序号按位置计时，未收齐的 Pending 组和处理中组按组级更新时间判断超时。收集超时进入死信，处理超时沿用处理失败的重试规则。
 - **ADR-0011**：以核心状态机约束单组数据库操作，当前验证安全性精化，且已补充后续补充超时与并发领取。
 - **ADR-0012**：完成核心状态机、抽象数据库及并发数据库的分层 TLA+ 建模，通过 TLC 验证当前范围内的安全性、精化及状态性质；本阶段形式化工作暂告一段落，后续转向数据库实现与并发测试。
-- **ADR-0013**：由消费者声明静态订阅规则并在初始化时构建路由表；订阅值对象、网关接口、`InitializeService` 收集校验和 `EventGroup.GetClaim` 匹配已实现，Handler 实体和实际调用待实现。
+- **ADR-0013**：由消费者声明静态订阅规则并在初始化时构建路由表；订阅值对象、网关接口、`InitializeService` 收集、`EventGroup.GetClaim` 匹配与远程 `Send` 已实现，本地 `Send` 示例和测试待补。
 
 ### 实施中
 

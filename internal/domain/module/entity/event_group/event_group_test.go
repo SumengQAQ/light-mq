@@ -1,6 +1,7 @@
 package event_group
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"testing"
@@ -73,11 +74,14 @@ func TestIsTerminal(t *testing.T) {
 
 func TestGetClaim(t *testing.T) {
 	r, _ := regexp.Compile("test.*")
+	errA := errors.New("handler-a")
+	errB := errors.New("handler-b")
+
 	tests := []struct {
 		name          string
 		eventGroup    EventGroup
 		subscriptions []subscription.HandlerSubscription
-		wantURL       string
+		wantSendErr   error
 		wantErr       error
 	}{
 		{
@@ -95,10 +99,10 @@ func TestGetClaim(t *testing.T) {
 						QueueIDs: []types.QueueID{types.QueueID(1)},
 						Regexp:   r,
 					},
-					HandlerURL: "http://handler-a",
+					Send: func(context.Context, any) error { return errA },
 				},
 			},
-			wantURL: "http://handler-a",
+			wantSendErr: errA,
 		},
 		{
 			name: "此队列有匹配规则，期望匹配失败",
@@ -115,7 +119,7 @@ func TestGetClaim(t *testing.T) {
 						QueueIDs: []types.QueueID{types.QueueID(1)},
 						Regexp:   r,
 					},
-					HandlerURL: "http://handler-a",
+					Send: func(context.Context, any) error { return errA },
 				},
 			},
 			wantErr: ErrCouldNotMatchAnyOne,
@@ -135,13 +139,13 @@ func TestGetClaim(t *testing.T) {
 						QueueIDs: []types.QueueID{types.QueueID(0)},
 						Regexp:   r,
 					},
-					HandlerURL: "http://handler-a",
+					Send: func(context.Context, any) error { return errA },
 				},
 			},
 			wantErr: ErrCouldNotMatchAnyOne,
 		},
 		{
-			name: "第一个不匹配第二个匹配，返回第二个 HandlerURL",
+			name: "第一个不匹配第二个匹配，调用第二个 Send",
 			eventGroup: EventGroup{
 				EventGroupID: event_group_id.EventGroupID{
 					QueueID:   1,
@@ -155,31 +159,31 @@ func TestGetClaim(t *testing.T) {
 						QueueIDs: []types.QueueID{types.QueueID(1)},
 						Regexp:   regexp.MustCompile("other.*"),
 					},
-					HandlerURL: "http://handler-a",
+					Send: func(context.Context, any) error { return errA },
 				},
 				{
 					Rule: subscription.Rule{
 						QueueIDs: []types.QueueID{types.QueueID(1)},
 						Regexp:   r,
 					},
-					HandlerURL: "http://handler-b",
+					Send: func(context.Context, any) error { return errB },
 				},
 			},
-			wantURL: "http://handler-b",
+			wantSendErr: errB,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := tt.eventGroup.GetClaim(tt.subscriptions)
+			sendFn, err := tt.eventGroup.GetClaim(tt.subscriptions)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("期望错误 %v, 实际错误 %v", tt.wantErr, err)
 			}
 			if err != nil {
 				return
 			}
-			if got != tt.wantURL {
-				t.Fatalf("GetClaim() = %q, want %q", got, tt.wantURL)
+			if err := sendFn(context.Background(), nil); !errors.Is(err, tt.wantSendErr) {
+				t.Fatalf("GetClaim() Send 得到 %v，期望 %v", err, tt.wantSendErr)
 			}
 		})
 	}
