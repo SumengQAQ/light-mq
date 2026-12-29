@@ -89,3 +89,7 @@ type Consumer interface {
 type ConsumerGateway interface {
 	GetSubscriptions(ctx context.Context) ([]subscription.HandlerSubscription, error)
 }
+
+type RetrievePrimaryKey interface {
+	Get() types.EventID
+}

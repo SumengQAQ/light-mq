@@ -7,6 +7,7 @@ import (
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/infra/repository"
 )
 
@@ -101,9 +102,11 @@ func TestTimeoutServiceHandleUnreachedTimeout(t *testing.T) {
 		1,
 		5*time.Millisecond,
 		newTestLogger(),
+		time.Second,
 		nil,
+		&fakePrimaryKey{ids: []types.EventID{"e1"}},
 	)
-	if err := submitSvc.AddEvent(ctx, "m1", id, 2, false, []byte("x"), time.Second); err != nil {
+	if _, err := submitSvc.AddEvent(ctx, id, 2, false, []byte("x")); err != nil {
 		t.Fatal(err)
 	}
 

@@ -19,7 +19,7 @@ func TestSubmitServiceAddEvent(t *testing.T) {
 	id := event_group_id.EventGroupID{QueueID: 1, GroupName: "group1"}
 	ctx := context.Background()
 
-	newService := func() (*repository.MemoryRepo, *mockTime, SubmitService) {
+	newService := func(pkIDs ...types.EventID) (*repository.MemoryRepo, *mockTime, SubmitService) {
 		repo := repository.NewMemoryRepo()
 		mt := &mockTime{now: time.Now()}
 		svc := NewSubmitService(
@@ -29,15 +29,17 @@ func TestSubmitServiceAddEvent(t *testing.T) {
 			1,
 			5*time.Millisecond,
 			newTestLogger(),
+			time.Second,
 			nil,
+			&fakePrimaryKey{ids: pkIDs},
 		)
 		return repo, mt, svc
 	}
 
 	t.Run("正常写入", func(t *testing.T) {
-		repo, _, svc := newService()
+		repo, _, svc := newService("e1")
 
-		if err := svc.AddEvent(ctx, "m1", id, 1, true, []byte("x"), time.Second); err != nil {
+		if _, err := svc.AddEvent(ctx, id, 1, true, []byte("x")); err != nil {
 			t.Fatalf("期望没有错误，实际 %v", err)
 		}
 
@@ -51,45 +53,45 @@ func TestSubmitServiceAddEvent(t *testing.T) {
 	})
 
 	t.Run("seq 小于等于 0", func(t *testing.T) {
-		_, _, svc := newService()
+		_, _, svc := newService("e1")
 
-		err := svc.AddEvent(ctx, "m1", id, 0, false, nil, time.Second)
+		_, err := svc.AddEvent(ctx, id, 0, false, nil)
 		if !errors.Is(err, event.ErrInvalidSequence) {
 			t.Fatalf("期望 ErrInvalidSequence，实际 %v", err)
 		}
 	})
 
 	t.Run("EventID 重复", func(t *testing.T) {
-		_, _, svc := newService()
+		_, _, svc := newService("m1")
 
-		if err := svc.AddEvent(ctx, "m1", id, 1, false, []byte("x"), time.Second); err != nil {
+		if _, err := svc.AddEvent(ctx, id, 1, false, []byte("x")); err != nil {
 			t.Fatal(err)
 		}
-		err := svc.AddEvent(ctx, "m1", id, 2, false, []byte("x"), time.Second)
+		_, err := svc.AddEvent(ctx, id, 2, false, []byte("x"))
 		if !errors.Is(err, repository.ErrConflict) {
 			t.Fatalf("期望 ErrConflict，实际 %v", err)
 		}
 	})
 
 	t.Run("同 seq 相同内容", func(t *testing.T) {
-		_, _, svc := newService()
+		_, _, svc := newService("m1", "m2")
 
-		if err := svc.AddEvent(ctx, "m1", id, 1, false, []byte("x"), time.Second); err != nil {
+		if _, err := svc.AddEvent(ctx, id, 1, false, []byte("x")); err != nil {
 			t.Fatal(err)
 		}
-		err := svc.AddEvent(ctx, "m2", id, 1, false, []byte("x"), time.Second)
+		_, err := svc.AddEvent(ctx, id, 1, false, []byte("x"))
 		if !errors.Is(err, repository.ErrAlreadyExists) {
 			t.Fatalf("期望 ErrAlreadyExists，实际 %v", err)
 		}
 	})
 
 	t.Run("同 seq 不同内容", func(t *testing.T) {
-		_, _, svc := newService()
+		_, _, svc := newService("m1", "m2")
 
-		if err := svc.AddEvent(ctx, "m1", id, 1, false, []byte("x"), time.Second); err != nil {
+		if _, err := svc.AddEvent(ctx, id, 1, false, []byte("x")); err != nil {
 			t.Fatal(err)
 		}
-		err := svc.AddEvent(ctx, "m2", id, 1, false, []byte("y"), time.Second)
+		_, err := svc.AddEvent(ctx, id, 1, false, []byte("y"))
 		if !errors.Is(err, repository.ErrConflict) {
 			t.Fatalf("期望 ErrConflict，实际 %v", err)
 		}
@@ -123,7 +125,9 @@ func TestSubmitServiceScan(t *testing.T) {
 		1,
 		5*time.Millisecond,
 		newTestLogger(),
+		time.Second,
 		subscriptions,
+		&fakePrimaryKey{ids: []types.EventID{"e1"}},
 	)
 
 	scanCtx, cancel := context.WithCancel(ctx)

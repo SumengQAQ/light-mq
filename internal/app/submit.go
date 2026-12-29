@@ -25,7 +25,9 @@ type SubmitService struct {
 	queueNum             int
 	scanInterval         time.Duration
 	logger               *slog.Logger
+	unreachedTimeout     time.Duration
 	handlerSubscriptions []subscription.HandlerSubscription
+	retrievePrimaryKey   port.RetrievePrimaryKey
 }
 
 func NewSubmitService(
@@ -35,7 +37,9 @@ func NewSubmitService(
 	queueNum int,
 	scanInterval time.Duration,
 	logger *slog.Logger,
+	unreachedTimeout time.Duration,
 	handlerSubscriptions []subscription.HandlerSubscription,
+	retrievePrimaryKey port.RetrievePrimaryKey,
 ) SubmitService {
 	return SubmitService{
 		repo:                 repo,
@@ -44,31 +48,31 @@ func NewSubmitService(
 		queueNum:             queueNum,
 		scanInterval:         scanInterval,
 		logger:               logger,
+		unreachedTimeout:     unreachedTimeout,
 		handlerSubscriptions: handlerSubscriptions,
+		retrievePrimaryKey:   retrievePrimaryKey,
 	}
 }
 
 func (s SubmitService) AddEvent(
 	ctx context.Context,
-	eventID types.EventID,
-	identifier event_group_id.EventGroupID,
+	eventGroupID event_group_id.EventGroupID,
 	seq int,
 	end bool,
 	payload []byte,
-	unreachedTimeout time.Duration,
-) (err error) {
+) (newEvent event.Event, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("AddEvent: %w", err)
 		}
 	}()
 
-	newEvent, err := event.NewEvent(eventID, identifier, seq, end, payload)
+	newEvent, err = event.NewEvent(s.retrievePrimaryKey.Get(), eventGroupID, seq, end, payload)
 	if err != nil {
-		return err
+		return event.Event{}, err
 	}
 
-	return s.txManager.WithinTransaction(
+	if err = s.txManager.WithinTransaction(
 		ctx,
 		s.repo,
 		func(ctx context.Context, repo port.Repository) error {
@@ -81,20 +85,24 @@ func (s SubmitService) AddEvent(
 			// 这里没有完全消除这种微小的竞态条件，但是发生这种情况是使用者的问题
 			err = repo.EnableEventTimer(
 				ctx,
-				identifier,
+				eventGroupID,
 				s.timeAbstract,
 				seq,
-				unreachedTimeout,
+				s.unreachedTimeout,
 			)
 			if err != nil {
 				return err
 			}
 			if end {
-				err = repo.CleanUpTimeoutTable(ctx, identifier, seq)
+				err = repo.CleanUpTimeoutTable(ctx, eventGroupID, seq)
 			}
 			return err
 		},
-	)
+	); err != nil {
+		return event.Event{}, err
+	}
+
+	return newEvent, nil
 }
 
 func (s SubmitService) ScanAndSubmit(ctx context.Context) error {
