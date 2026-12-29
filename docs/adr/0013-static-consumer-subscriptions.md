@@ -46,7 +46,7 @@ type Consumer interface {
 
 type HandlerSubscription struct {
     Rule Rule
-    Send func(context.Context, any) error
+    Send func(context.Context, []byte) error
 }
 ```
 
@@ -81,7 +81,7 @@ type Rule struct {
 每个 `HandlerSubscription` 提供 `CanClaim(queueID, groupName) bool`，先检查 QueueID 再匹配正则；`EventGroup.GetClaim` 按订阅列表顺序逐个调用，返回第一个匹配的 `Send` 函数：
 
 ```go
-func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscription) (func(context.Context, any) error, error)
+func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscription) (func(context.Context, []byte) error, error)
 ```
 
 匹配过程分为两个阶段：
@@ -141,12 +141,12 @@ func (e EventGroup) GetClaim(handlerSubscriptions []subscription.HandlerSubscrip
 
 ### 八、发送由 HandlerSubscription 携带的 Send 完成
 
-`GetClaim` 返回的不是地址，而是 `HandlerSubscription` 上的 `Send func(context.Context, any) error`：
+`GetClaim` 返回的不是地址，而是 `HandlerSubscription` 上的 `Send func(context.Context, []byte) error`：
 
 ```go
 type HandlerSubscription struct {
     Rule
-    Send func(context.Context, any) error
+    Send func(context.Context, []byte) error
 }
 ```
 

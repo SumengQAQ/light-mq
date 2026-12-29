@@ -12,10 +12,12 @@ import (
 	"sync"
 
 	"github.com/SumengQAQ/light-mq/internal/config"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
+	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/dto"
 	"github.com/SumengQAQ/light-mq/internal/fault"
 )
@@ -315,4 +317,87 @@ func (r RemoteResultReporter) Report(
 	}
 
 	return out.State, nil
+}
+
+// NewRemoteEventSubmitter 通过 HTTP POST /events 把事件提交给中间件。
+//
+// NOTE 这只是写在中间件仓库里的一个示例：远程生产者的代码不在这个仓库里，也不会 import 这里的包。
+// 真要给远程生产者用，得在生产者那边另外写一套实现，并把 dto.AddEventIn / AddEventOut
+// 这些通用定义搬过去（或者拆成两边都能引用的公共包）。
+func NewRemoteEventSubmitter(client *http.Client, url string) port.EventSubmitter {
+	return func(
+		ctx context.Context,
+		eventGroupID event_group_id.EventGroupID,
+		seq int,
+		end bool,
+		payload []byte,
+	) (types.EventID, error) {
+		const Op = "RemoteEventSubmitter.AddEvent"
+
+		body, err := json.Marshal(dto.AddEventIn{
+			QueueID:   eventGroupID.QueueID,
+			GroupName: eventGroupID.GroupName,
+			Seq:       seq,
+			End:       end,
+			Payload:   payload,
+		})
+		if err != nil {
+			return "", fault.OpError{
+				Op:    Op,
+				Err:   fmt.Errorf("%w: %v", ErrEncode, err),
+				Retry: config.RetryForbidden,
+			}
+		}
+
+		req, err := http.NewRequestWithContext(
+			ctx,
+			http.MethodPost,
+			url,
+			bytes.NewReader(body),
+		)
+		if err != nil {
+			return "", fault.OpError{
+				Op:    Op,
+				Err:   ErrRequestBuild,
+				Retry: config.RetryForbidden,
+			}
+		}
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return "", fault.OpError{
+					Op:    Op,
+					Err:   ErrTimeout,
+					Retry: config.RetryAllowed,
+				}
+			}
+			return "", fault.OpError{
+				Op:    Op,
+				Err:   ErrRequest,
+				Retry: config.RetryAllowed,
+			}
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", fault.OpError{
+				Op:    Op,
+				Err:   fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode),
+				Retry: config.RetryForbidden,
+			}
+		}
+
+		var out dto.AddEventOut
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			return "", fault.OpError{
+				Op:    Op,
+				Err:   ErrDecode,
+				Retry: config.RetryForbidden,
+			}
+		}
+
+		return out.EventID, nil
+	}
 }

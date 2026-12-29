@@ -9,7 +9,6 @@ import (
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/infra/repository"
 )
 
@@ -48,22 +47,4 @@ func waitForGroupState(
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-}
-
-// fakePrimaryKey 按顺序返回预设的 EventID，用完了就一直返回最后一个。
-type fakePrimaryKey struct {
-	ids []types.EventID
-	i   int
-}
-
-func (f *fakePrimaryKey) Get() types.EventID {
-	if len(f.ids) == 0 {
-		return ""
-	}
-	if f.i >= len(f.ids) {
-		return f.ids[len(f.ids)-1]
-	}
-	id := f.ids[f.i]
-	f.i++
-	return id
 }

@@ -12,21 +12,22 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
+	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/dto"
 	"github.com/SumengQAQ/light-mq/internal/infra"
 )
 
 type Router struct {
-	submitService      *app.SubmitService
+	addEvent           port.EventSubmitter
 	applyResultService *app.ApplyResultService
 }
 
 func NewRouter(
-	submitService *app.SubmitService,
+	addEvent port.EventSubmitter,
 	applyResultService *app.ApplyResultService,
 ) Router {
 	return Router{
-		submitService:      submitService,
+		addEvent:           addEvent,
 		applyResultService: applyResultService,
 	}
 }
@@ -77,7 +78,7 @@ func (router Router) AddEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newEvent, err := router.submitService.AddEvent(
+	eventID, err := router.addEvent(
 		r.Context(),
 		event_group_id.EventGroupID{
 			QueueID:   req.QueueID,
@@ -107,7 +108,7 @@ func (router Router) AddEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := WriteJSON(w, http.StatusCreated, dto.AddEventOut{
-		EventID: newEvent.EventID,
+		EventID: eventID,
 	}); err != nil {
 		slog.Error("write response failed", "error", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
+	"github.com/SumengQAQ/light-mq/internal/infra/gateway"
 	"github.com/SumengQAQ/light-mq/internal/infra/logging"
 	"github.com/SumengQAQ/light-mq/internal/infra/primary_key"
 	"github.com/SumengQAQ/light-mq/internal/infra/repository"
@@ -81,6 +82,16 @@ func (c *Container) NewInitializeService(gateway port.ConsumerGateway) *app.Init
 	return new(app.NewInitializeService(gateway))
 }
 
+func (c *Container) NewLocalEventSubmitter() port.EventSubmitter {
+	return gateway.NewLocalEventSubmitter(
+		c.Repo,
+		c.Tx,
+		c.Time,
+		time.Duration(c.Config.Timeout.Unreached),
+		c.PK,
+	)
+}
+
 func (c *Container) NewSubmitService(
 	handlerSubscriptions []subscription.HandlerSubscription,
 ) *app.SubmitService {
@@ -91,9 +102,7 @@ func (c *Container) NewSubmitService(
 		c.Config.Server.QueueNum,
 		time.Duration(c.Config.Timeout.ScanInterval),
 		c.Logger,
-		time.Duration(c.Config.Timeout.Unreached),
 		handlerSubscriptions,
-		c.PK,
 	))
 }
 
@@ -121,8 +130,7 @@ func (c *Container) NewTimeoutService() *app.TimeoutService {
 }
 
 func (c *Container) NewRouter(
-	submitService *app.SubmitService,
 	applyResultService *app.ApplyResultService,
 ) api.Router {
-	return api.NewRouter(submitService, applyResultService)
+	return api.NewRouter(c.NewLocalEventSubmitter(), applyResultService)
 }

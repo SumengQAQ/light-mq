@@ -4,21 +4,22 @@
 
 ## ADR 看板
 
-| 编号                                                            | 决策主题                                 | 状态   | 当前实现 / 规约情况                                                          |
-| --------------------------------------------------------------- | ---------------------------------------- | ------ | ---------------------------------------------------------------------------- |
-| [ADR-0001](./0001-unique-uid-before-persist.md)                 | 落库前按 uid 收敛返回结果                | 已接受 | 规约使用 `PickOne` 表达 uid 唯一；实现侧依赖唯一键和更新语义                 |
-| [ADR-0002](./0002-replace-before-after-with-in-reading.md)      | 用 `in_reading` 合并 `before` 与 `after` | 已接受 | 归档的 v2 规约使用 `in_reading` 表达领取临界区                                 |
-| [ADR-0003](./0003-sticky-consumer-for-group-retry.md)           | 事件组重试时固定逻辑消费者归属           | 已接受 | 归档的 v2 规约以初始化时固定的 `dispatch` 映射表达；Go 持久化方式尚未实现      |
-| [ADR-0004](./0004-discard-events-after-end-sequence.md) | 首个结束序号确定后清理已有超界事件 | 已接受 | 内存仓储已实现，数据库规约已建模，MySQL 入库和清理流程待实现 |
-| [ADR-0005](./0005-first-end-event-defines-group-boundary.md) | 同组只接受首个 `end=true` 事件 | 实施中 | 内存仓储已实现拒绝后续结束事件及超界清理；真实数据库组级事务互斥待实现 |
-| [ADR-0006](./0006-lock-group-state-when-selecting-candidate.md) | 两阶段领取：先筛选候选，再逐组处理 | 实施中 | 应用服务已按两阶段编排；单领取协程下第二阶段不加锁，多领取协程的精确加锁与 MySQL 并发验证待实现 |
-| [ADR-0007](./0007-move-group-state-update-to-repository.md) | 以事件组聚合承载组级状态 | 已接受，部分被 ADR-0008 修正 | `EventGroup` 聚合和对应测试已建立；`IsValid` 已由 ADR-0008 删除；MySQL 仓储和事务并发验证待完成 |
-| [ADR-0008](./0008-drop-abnormal-group-table.md) | 删除异常事件组表，改用唯一索引 | 已接受 | 异常表、三个仓储方法、`IsValid` 和 `EventGroupIllegalError` 已移除；`(queue_id, group_name, seq)` 唯一索引待 MySQL 实现时建立 |
-| [ADR-0009](./0009-classify-retryable-errors.md) | 用 OpError 在错误产生处标注重试能力 | 已接受 | `fault.OpError` 已落地，领域层和仓储层返回错误时直接带 `Op` 与 `Retry`；旧的应用服务层错误已删除 |
-| [ADR-0010](./0010-handle-group-timeouts.md) | 以序号计时与组级锁定查询处理超时 | 已接受 | 三条超时路径的设计已确定，聚合入口已建立，仓储实现和测试仍在完善 |
-| [ADR-0011](./0011-refine-database-model-from-state-machine.md) | 按事件组状态机与数据库行为分层重构 TLA+ 规约 | 已接受 | 单组数据库模型已通过安全性精化检查，超时与锁待建模 |
-| [ADR-0012](./0012-complete-concurrent-database-formal-verification.md) | 完成并发数据库行为的阶段性形式化验证 | 已接受 | 核心状态机、抽象数据库及并发数据库规约已通过 TLC 模型检查；本阶段形式化工作告一段落，后续以数据库实现和并发测试为主 |
-| [ADR-0013](./0013-static-consumer-subscriptions.md) | 由消费者声明静态订阅规则并在初始化时构建路由表 | 已接受 | 订阅值对象、Consumer / ConsumerGateway、InitializeService 收集、GetClaim 匹配与远程 Send 已实现；本地 Send 示例和测试待补 |
+| 编号                                                                   | 决策主题                                       | 状态                         | 当前实现 / 规约情况                                                                                                           |
+| ---------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [ADR-0001](./0001-unique-uid-before-persist.md)                        | 落库前按 uid 收敛返回结果                      | 已接受                       | 规约使用 `PickOne` 表达 uid 唯一；实现侧依赖唯一键和更新语义                                                                  |
+| [ADR-0002](./0002-replace-before-after-with-in-reading.md)             | 用 `in_reading` 合并 `before` 与 `after`       | 已接受                       | 归档的 v2 规约使用 `in_reading` 表达领取临界区                                                                                |
+| [ADR-0003](./0003-sticky-consumer-for-group-retry.md)                  | 事件组重试时固定逻辑消费者归属                 | 已接受                       | 归档的 v2 规约以初始化时固定的 `dispatch` 映射表达；Go 持久化方式尚未实现                                                     |
+| [ADR-0004](./0004-discard-events-after-end-sequence.md)                | 首个结束序号确定后清理已有超界事件             | 已接受                       | 内存仓储已实现，数据库规约已建模，MySQL 入库和清理流程待实现                                                                  |
+| [ADR-0005](./0005-first-end-event-defines-group-boundary.md)           | 同组只接受首个 `end=true` 事件                 | 实施中                       | 内存仓储已实现拒绝后续结束事件及超界清理；真实数据库组级事务互斥待实现                                                        |
+| [ADR-0006](./0006-lock-group-state-when-selecting-candidate.md)        | 两阶段领取：先筛选候选，再逐组处理             | 实施中                       | 应用服务已按两阶段编排；单领取协程下第二阶段不加锁，多领取协程的精确加锁与 MySQL 并发验证待实现                               |
+| [ADR-0007](./0007-move-group-state-update-to-repository.md)            | 以事件组聚合承载组级状态                       | 已接受，部分被 ADR-0008 修正 | `EventGroup` 聚合和对应测试已建立；`IsValid` 已由 ADR-0008 删除；MySQL 仓储和事务并发验证待完成                               |
+| [ADR-0008](./0008-drop-abnormal-group-table.md)                        | 删除异常事件组表，改用唯一索引                 | 已接受                       | 异常表、三个仓储方法、`IsValid` 和 `EventGroupIllegalError` 已移除；`(queue_id, group_name, seq)` 唯一索引待 MySQL 实现时建立 |
+| [ADR-0009](./0009-classify-retryable-errors.md)                        | 用 OpError 在错误产生处标注重试能力            | 已接受                       | `fault.OpError` 已落地，领域层和仓储层返回错误时直接带 `Op` 与 `Retry`；旧的应用服务层错误已删除                              |
+| [ADR-0010](./0010-handle-group-timeouts.md)                            | 以序号计时与组级锁定查询处理超时               | 已接受                       | 三条超时路径的设计已确定，聚合入口已建立，仓储实现和测试仍在完善                                                              |
+| [ADR-0011](./0011-refine-database-model-from-state-machine.md)         | 按事件组状态机与数据库行为分层重构 TLA+ 规约   | 已接受                       | 单组数据库模型已通过安全性精化检查，超时与锁待建模                                                                            |
+| [ADR-0012](./0012-complete-concurrent-database-formal-verification.md) | 完成并发数据库行为的阶段性形式化验证           | 已接受                       | 核心状态机、抽象数据库及并发数据库规约已通过 TLC 模型检查；本阶段形式化工作告一段落，后续以数据库实现和并发测试为主           |
+| [ADR-0013](./0013-static-consumer-subscriptions.md)                    | 由消费者声明静态订阅规则并在初始化时构建路由表 | 已接受                       | 订阅值对象、Consumer / ConsumerGateway、InitializeService 收集、GetClaim 匹配与远程 Send 已实现；本地 Send 示例和测试待补     |
+| [ADR-0014](./0014-unify-local-remote-interfaces.md)                    | 统一本地与远程接口并在装配层注入               | 已接受                       | `EventSubmitter` 函数类型、gateway 本地 / 远程实现、`Start` 注入和四个 examples 已落地；远程单元测试和 MySQL 集成验证待补     |
 
 ## 按状态查看
 
@@ -35,6 +36,7 @@
 - **ADR-0011**：以核心状态机约束单组数据库操作，当前验证安全性精化，且已补充后续补充超时与并发领取。
 - **ADR-0012**：完成核心状态机、抽象数据库及并发数据库的分层 TLA+ 建模，通过 TLC 验证当前范围内的安全性、精化及状态性质；本阶段形式化工作暂告一段落，后续转向数据库实现与并发测试。
 - **ADR-0013**：由消费者声明静态订阅规则并在初始化时构建路由表；订阅值对象、网关接口、`InitializeService` 收集、`EventGroup.GetClaim` 匹配与远程 `Send` 已实现，本地 `Send` 示例和测试待补。
+- **ADR-0014**：发事件、结果回写和订阅拉取在本地与远程之间统一接口，由 `cmd.App.Start` 注入；`Router` 固定调用本地写事件组件，本地入口跳过 HTTP，`SubmitService` 只保留扫描分发。
 
 ### 实施中
 
@@ -42,7 +44,6 @@
 - **ADR-0006**：领取分两阶段：先普通查询筛选候选，再对每个候选组单独开事务处理。当前单领取协程下第二阶段不需要锁；应用服务已按这个流程编排，多领取协程的精确加锁与 MySQL 并发验证待实现。
 
 ### 提议中，等待确认
-
 
 ## 状态约定
 

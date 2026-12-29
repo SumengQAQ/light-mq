@@ -96,6 +96,14 @@ type ResultReporter interface {
 	Report(ctx context.Context, result result.Result) (state.State, error)
 }
 
+type EventSubmitter func(
+	ctx context.Context,
+	eventGroupID event_group_id.EventGroupID,
+	seq int,
+	end bool,
+	payload []byte,
+) (types.EventID, error)
+
 type RetrievePrimaryKey interface {
 	Get() types.EventID
 }

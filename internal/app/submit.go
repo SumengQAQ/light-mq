@@ -10,9 +10,7 @@ import (
 	"time"
 
 	"github.com/SumengQAQ/light-mq/internal/config"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
@@ -26,9 +24,7 @@ type SubmitService struct {
 	queueNum             int
 	scanInterval         time.Duration
 	logger               *slog.Logger
-	unreachedTimeout     time.Duration
 	handlerSubscriptions []subscription.HandlerSubscription
-	retrievePrimaryKey   port.RetrievePrimaryKey
 }
 
 func NewSubmitService(
@@ -38,9 +34,7 @@ func NewSubmitService(
 	queueNum int,
 	scanInterval time.Duration,
 	logger *slog.Logger,
-	unreachedTimeout time.Duration,
 	handlerSubscriptions []subscription.HandlerSubscription,
-	retrievePrimaryKey port.RetrievePrimaryKey,
 ) SubmitService {
 	return SubmitService{
 		repo:                 repo,
@@ -49,61 +43,8 @@ func NewSubmitService(
 		queueNum:             queueNum,
 		scanInterval:         scanInterval,
 		logger:               logger,
-		unreachedTimeout:     unreachedTimeout,
 		handlerSubscriptions: handlerSubscriptions,
-		retrievePrimaryKey:   retrievePrimaryKey,
 	}
-}
-
-func (s SubmitService) AddEvent(
-	ctx context.Context,
-	eventGroupID event_group_id.EventGroupID,
-	seq int,
-	end bool,
-	payload []byte,
-) (newEvent event.Event, err error) {
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("AddEvent: %w", err)
-		}
-	}()
-
-	newEvent, err = event.NewEvent(s.retrievePrimaryKey.Get(), eventGroupID, seq, end, payload)
-	if err != nil {
-		return event.Event{}, err
-	}
-
-	if err = s.txManager.WithinTransaction(
-		ctx,
-		s.repo,
-		func(ctx context.Context, repo port.Repository) error {
-			var err error
-			err = repo.AddNewEvent(ctx, newEvent, s.timeAbstract)
-			if err != nil {
-				return err
-			}
-			// WARN 说实在的，这里还是可能会出现一个比截止序号大的事件导致整租超时的可能
-			// 这里没有完全消除这种微小的竞态条件，但是发生这种情况是使用者的问题
-			err = repo.EnableEventTimer(
-				ctx,
-				eventGroupID,
-				s.timeAbstract,
-				seq,
-				s.unreachedTimeout,
-			)
-			if err != nil {
-				return err
-			}
-			if end {
-				err = repo.CleanUpTimeoutTable(ctx, eventGroupID, seq)
-			}
-			return err
-		},
-	); err != nil {
-		return event.Event{}, err
-	}
-
-	return newEvent, nil
 }
 
 func (s SubmitService) ScanAndSubmit(ctx context.Context) error {
@@ -185,7 +126,7 @@ func (s SubmitService) scanAndSubmit(ctx context.Context, queueID types.QueueID)
 
 			if err != nil {
 				if isRetryable(err) {
-					s.logger.WarnContext(
+					s.logger.DebugContext(
 						ctx,
 						"failed to find claimable event group, will retry",
 						"queue_id", queueID,

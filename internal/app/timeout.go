@@ -85,7 +85,7 @@ func (t TimeoutService) HandleUnreachedTimeout(ctx context.Context) (err error) 
 
 			if err != nil {
 				if isRetryable(err) {
-					t.logger.WarnContext(
+					t.logger.DebugContext(
 						ctx,
 						"failed to find unreached timeout event group, will retry",
 						"operation", "handle unreached timeout event group",
@@ -160,7 +160,7 @@ func (t TimeoutService) HandlePendingTimeout(ctx context.Context) (err error) {
 
 			if err != nil {
 				if isRetryable(err) {
-					t.logger.WarnContext(
+					t.logger.DebugContext(
 						ctx,
 						"failed to find pending timeout event group, will retry",
 						"operation", "handle pending timeout event group",
@@ -235,7 +235,7 @@ func (t TimeoutService) HandleProcessingTimeout(ctx context.Context) (err error)
 
 			if err != nil {
 				if isRetryable(err) {
-					t.logger.WarnContext(
+					t.logger.DebugContext(
 						ctx,
 						"failed to find processing timeout event group, will retry",
 						"operation", "handle processing timeout event group",

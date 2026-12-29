@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
@@ -95,18 +96,14 @@ func TestTimeoutServiceHandleUnreachedTimeout(t *testing.T) {
 	repo := repository.NewMemoryRepo()
 	mt := &mockTime{now: time.Now()}
 
-	submitSvc := NewSubmitService(
-		repo,
-		&repository.MemoryTransactionManager{},
-		mt,
-		1,
-		5*time.Millisecond,
-		newTestLogger(),
-		time.Second,
-		nil,
-		&fakePrimaryKey{ids: []types.EventID{"e1"}},
-	)
-	if _, err := submitSvc.AddEvent(ctx, id, 2, false, []byte("x")); err != nil {
+	ev, err := event.NewEvent(types.EventID("e1"), id, 2, false, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.AddNewEvent(ctx, ev, mt); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.EnableEventTimer(ctx, id, mt, 2, time.Second); err != nil {
 		t.Fatal(err)
 	}
 

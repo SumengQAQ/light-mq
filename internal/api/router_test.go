@@ -16,6 +16,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/dto"
+	"github.com/SumengQAQ/light-mq/internal/infra/gateway"
 	"github.com/SumengQAQ/light-mq/internal/infra/primary_key"
 	"github.com/SumengQAQ/light-mq/internal/infra/repository"
 )
@@ -29,26 +30,17 @@ func newTestRouter(t *testing.T) (Router, *repository.MemoryRepo) {
 	t.Helper()
 
 	repo := repository.NewMemoryRepo()
-	submitService := app.NewSubmitService(
-		repo,
-		&repository.MemoryTransactionManager{},
-		realTime{},
-		1,
-		time.Second,
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		time.Second,
-		nil,
-		&primary_key.Snowflake{},
-	)
+	tx := &repository.MemoryTransactionManager{}
+	addEvent := gateway.NewLocalEventSubmitter(repo, tx, realTime{}, time.Second, &primary_key.Snowflake{})
 	applyResultService := app.NewApplyResultService(
 		repo,
-		&repository.MemoryTransactionManager{},
+		tx,
 		realTime{},
 		2,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 
-	return NewRouter(&submitService, &applyResultService), repo
+	return NewRouter(addEvent, &applyResultService), repo
 }
 
 func postAddEvent(t *testing.T, router Router, body string) *httptest.ResponseRecorder {
