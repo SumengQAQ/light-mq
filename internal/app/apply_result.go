@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
 )
 
@@ -33,14 +34,18 @@ func NewApplyResultService(
 	}
 }
 
-func (a ApplyResultService) HandleResult(ctx context.Context, result result.Result) (err error) {
+func (a ApplyResultService) HandleResult(
+	ctx context.Context,
+	result result.Result,
+) (s state.State, err error) {
 	defer func() {
 		if err != nil {
+			s = state.State(0)
 			err = fmt.Errorf("ApplyResultService.HandleResult: %w", err)
 		}
 	}()
 
-	return a.txManager.WithinTransaction(
+	err = a.txManager.WithinTransaction(
 		ctx,
 		a.repo,
 		func(ctx context.Context, repo port.Repository) error {
@@ -52,7 +57,10 @@ func (a ApplyResultService) HandleResult(ctx context.Context, result result.Resu
 			if err != nil {
 				return err
 			}
+			s = eventGroup.State
 			return a.repo.UpdateEventGroupState(ctx, eventGroup, a.timeAbstract)
 		},
 	)
+
+	return s, err
 }

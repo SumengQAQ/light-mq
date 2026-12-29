@@ -152,8 +152,8 @@ type HandlerSubscription struct {
 
 调用方只认这个签名，不关心 Handler 在本地还是远程：
 
-- 本地：`Send` 就是消费者自己提供的函数，`LocalConsumerGateway` 原样收集
-- 远程：`RemoteConsumerGateway.GetSubscriptions` 从 `SubscriptionDTO` 拿到 `handler_url`，用 `Send(handlerURL)` 生成闭包，把 `data` 序列化成 JSON，带上 `Content-Type: application/json` POST 过去；响应不是 2xx 就算失败
+- 本地：`Send` 就是消费者自己提供的函数，`LocalSubscriptions` 原样收集
+- 远程：`RemoteSubscriptions.GetSubscriptions` 从 `SubscriptionDTO` 拿到 `handler_url`，用 `Send(handlerURL)` 生成闭包，把 `data` 序列化成 JSON，带上 `Content-Type: application/json` POST 过去；响应不是 2xx 就算失败
 
 调用点在 `SubmitService.ScanAndSubmit` 的事务里：
 
@@ -206,7 +206,7 @@ GetEventGroup → MarkProcessing → GetClaim（拿 Send）→ Send(ctx, eventGr
 - `Rule` 是独立值对象，`QueueIDs` 用切片，`Regexp` 用已编译的正则指针。
 - `HandlerSubscription` 包含 `Rule` 和 `Send` 函数，`CanClaim` 按 QueueID 加正则匹配。
 - `port.Consumer` 和 `port.ConsumerGateway` 定义了订阅声明与拉取接口。
-- `LocalConsumerGateway` 收集本地 Consumer 的订阅，`RemoteConsumerGateway` 通过 HTTP 拉取 `SubscriptionDTO`，并为每个 Handler 生成 HTTP POST 的 `Send`。
+- `LocalSubscriptions` 收集本地 Consumer 的订阅，`RemoteSubscriptions` 通过 HTTP 拉取 `SubscriptionDTO`，并为每个 Handler 生成 HTTP POST 的 `Send`。
 - `InitializeService.Initialize` 通过 `ConsumerGateway.GetSubscriptions` 收集订阅。
 - `EventGroup.GetClaim` 按顺序匹配并返回第一个匹配的 `Send`。
 - `SubmitService.ScanAndSubmit` 在事务里 `GetClaim` 后调用 `Send`。

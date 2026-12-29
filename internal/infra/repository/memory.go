@@ -507,11 +507,11 @@ func (m *MemoryRepo) CleanUpTimeoutTable(
 
 type MemoryTransactionManager struct{}
 
-func (m MemoryTransactionManager) ObtainDatabaseConnection() *sql.DB {
+func (m *MemoryTransactionManager) ObtainDatabaseConnection() *sql.DB {
 	return nil
 }
 
-func (m MemoryTransactionManager) WithinTransaction(
+func (m *MemoryTransactionManager) WithinTransaction(
 	ctx context.Context,
 	repo port.Repository,
 	fn func(ctx context.Context, repo port.Repository) error,

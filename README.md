@@ -140,8 +140,8 @@ flowchart TB
         M[MemoryRepo]
         MY[MySQLRepo 骨架]
         MT[MemoryTransactionManager]
-        G1[LocalConsumerGateway]
-        G2[RemoteConsumerGateway]
+        G1[LocalSubscriptions]
+        G2[RemoteSubscriptions]
     end
 
     I --> CG
@@ -206,7 +206,7 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 ## 已知限制
 
 - `MySQLRepo` 的所有方法都还是 `panic`，持久化实现尚未开始
-- 没有真实的网络投递和消费者进程；`RemoteConsumerGateway` 只实现了订阅拉取
+- 没有真实的网络投递和消费者进程；`RemoteSubscriptions` 只实现了订阅拉取
 - 消费者去重（`consumer_cache`）只有规约，没有 Go 实现
 - WAL、批量落库暂不实现，作为扩展点保留
 - TLC 只验证了有限模型；`AbortConstraint` 是模型检查的约束，不代表实现里存在中止次数上限

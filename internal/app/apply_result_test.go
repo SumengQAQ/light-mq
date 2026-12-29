@@ -112,13 +112,13 @@ func TestApplyResultServiceHandleResult(t *testing.T) {
 
 			svc := NewApplyResultService(
 				repo,
-				repository.MemoryTransactionManager{},
+				&repository.MemoryTransactionManager{},
 				mt,
 				tt.maxRetry,
 				newTestLogger(),
 			)
 
-			err := svc.HandleResult(context.Background(), result.Result{
+			state, err := svc.HandleResult(context.Background(), result.Result{
 				EventGroupID: id,
 				Success:      tt.success,
 			})
@@ -132,6 +132,12 @@ func TestApplyResultServiceHandleResult(t *testing.T) {
 			got, err := repo.GetEventGroup(context.Background(), id)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if state != got.State {
+				t.Fatalf(
+					"状态 %v 与 %v 不一致",
+					state, got.State,
+				)
 			}
 			if got.State != tt.wantState || got.Retry != tt.wantRetry {
 				t.Fatalf(

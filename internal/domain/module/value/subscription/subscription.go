@@ -19,7 +19,7 @@ func (s Rule) canClaim(queueID types.QueueID, groupName types.GroupName) bool {
 
 type HandlerSubscription struct {
 	Rule
-	Send func(context.Context, any) error
+	Send func(context.Context, []byte) error
 }
 
 func (s HandlerSubscription) CanClaim(queueID types.QueueID, groupName types.GroupName) bool {

@@ -25,7 +25,7 @@ func TestTimeoutServiceHandlePendingTimeout(t *testing.T) {
 
 	svc := NewTimeoutService(
 		repo,
-		repository.MemoryTransactionManager{},
+		&repository.MemoryTransactionManager{},
 		mt,
 		5*time.Millisecond,
 		5*time.Second,
@@ -63,7 +63,7 @@ func TestTimeoutServiceHandleProcessingTimeout(t *testing.T) {
 
 	svc := NewTimeoutService(
 		repo,
-		repository.MemoryTransactionManager{},
+		&repository.MemoryTransactionManager{},
 		mt,
 		5*time.Millisecond,
 		5*time.Second,
@@ -97,7 +97,7 @@ func TestTimeoutServiceHandleUnreachedTimeout(t *testing.T) {
 
 	submitSvc := NewSubmitService(
 		repo,
-		repository.MemoryTransactionManager{},
+		&repository.MemoryTransactionManager{},
 		mt,
 		1,
 		5*time.Millisecond,
@@ -114,7 +114,7 @@ func TestTimeoutServiceHandleUnreachedTimeout(t *testing.T) {
 
 	svc := NewTimeoutService(
 		repo,
-		repository.MemoryTransactionManager{},
+		&repository.MemoryTransactionManager{},
 		mt,
 		5*time.Millisecond,
 		5*time.Second,

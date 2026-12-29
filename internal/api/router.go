@@ -10,6 +10,8 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/dto"
 	"github.com/SumengQAQ/light-mq/internal/infra"
 )
@@ -17,28 +19,17 @@ import (
 type Router struct {
 	submitService      *app.SubmitService
 	applyResultService *app.ApplyResultService
-	timeoutService     *app.TimeoutService
 }
 
 func NewRouter(
 	submitService *app.SubmitService,
 	applyResultService *app.ApplyResultService,
-	timeoutService *app.TimeoutService,
 ) Router {
 	return Router{
 		submitService:      submitService,
 		applyResultService: applyResultService,
-		timeoutService:     timeoutService,
 	}
 }
-
-// Initialize 是启动的时候运行一次，不是被网络调用的
-// func (r Router) Initialize(w http.ResponseWriter, _ *http.Request) {
-// 	ctx, cancel := context.WithCancel(context.Background())
-// 	defer cancel()
-// 	r.initializeService.Initialize(ctx)
-//
-// }
 
 func WriteError(
 	w http.ResponseWriter,
@@ -117,6 +108,49 @@ func (router Router) AddEvent(w http.ResponseWriter, r *http.Request) {
 
 	if err := WriteJSON(w, http.StatusCreated, dto.AddEventOut{
 		EventID: newEvent.EventID,
+	}); err != nil {
+		slog.Error("write response failed", "error", err)
+	}
+}
+
+func (router Router) HandleResult(w http.ResponseWriter, r *http.Request) {
+	defer r.Body.Close()
+
+	var req dto.HandleResultIn
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			ErrCodeInvalidJSON,
+			"Request body is not valid JSON",
+		)
+		return
+	}
+
+	newState, err := router.applyResultService.HandleResult(
+		r.Context(),
+		result.Result{
+			EventGroupID: event_group_id.EventGroupID{
+				QueueID:   req.QueueID,
+				GroupName: req.GroupName,
+			},
+			Success: req.Success,
+		},
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, infra.ErrNotFound):
+			WriteError(w, http.StatusNotFound, ErrCodeEventGroupNotFound, err.Error())
+		case errors.Is(err, state.ErrInvalidStateTransition):
+			WriteError(w, http.StatusConflict, ErrCodeResourceConflict, err.Error())
+		default:
+			WriteError(w, http.StatusInternalServerError, ErrCodeInternal, err.Error())
+		}
+		return
+	}
+
+	if err := WriteJSON(w, http.StatusCreated, dto.HandleResultOut{
+		State: newState,
 	}); err != nil {
 		slog.Error("write response failed", "error", err)
 	}

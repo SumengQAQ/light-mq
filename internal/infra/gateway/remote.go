@@ -12,15 +12,21 @@ import (
 	"sync"
 
 	"github.com/SumengQAQ/light-mq/internal/config"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/dto"
 	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
-type RemoteConsumerGateway struct {
+type RemoteSubscriptions struct {
 	client *http.Client
 	hosts  []string
+}
+
+func NewRemoteSubscriptions(client *http.Client, hosts []string) RemoteSubscriptions {
+	return RemoteSubscriptions{client: client, hosts: hosts}
 }
 
 type requestResult struct {
@@ -28,10 +34,10 @@ type requestResult struct {
 	Err error
 }
 
-func (r RemoteConsumerGateway) GetSubscriptions(
+func (r RemoteSubscriptions) GetSubscriptions(
 	ctx context.Context,
 ) ([]subscription.HandlerSubscription, error) {
-	const Op = "RemoteConsumerGateway.GetSubscriptions"
+	const Op = "RemoteSubscriptions.GetSubscriptions"
 
 	resultChan := make(chan requestResult, len(r.hosts))
 
@@ -87,14 +93,14 @@ func (r RemoteConsumerGateway) GetSubscriptions(
 				return
 			}
 
-			var result dto.SubscriptionDTO
+			var res dto.SubscriptionDTO
 
-			if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 				resultChan <- requestResult{
 					Err: fmt.Errorf("try to decode but fail: %w", ErrDecode),
 				}
 			} else {
-				resultChan <- requestResult{DTO: result}
+				resultChan <- requestResult{DTO: res}
 			}
 		}(host)
 	}
@@ -107,11 +113,11 @@ func (r RemoteConsumerGateway) GetSubscriptions(
 	var subscriptions []dto.SubscriptionDTO
 	var errs []error
 
-	for result := range resultChan {
-		if result.Err != nil {
-			errs = append(errs, result.Err)
+	for res := range resultChan {
+		if res.Err != nil {
+			errs = append(errs, res.Err)
 		} else {
-			subscriptions = append(subscriptions, result.DTO)
+			subscriptions = append(subscriptions, res.DTO)
 		}
 	}
 
@@ -123,7 +129,7 @@ func (r RemoteConsumerGateway) GetSubscriptions(
 		}
 	}
 
-	result := make([]subscription.HandlerSubscription, 0, len(subscriptions))
+	res := make([]subscription.HandlerSubscription, 0, len(subscriptions))
 
 	for _, elem := range subscriptions {
 		queueIDs := make([]types.QueueID, 0, len(elem.QueueIDs))
@@ -152,7 +158,7 @@ func (r RemoteConsumerGateway) GetSubscriptions(
 			continue
 		}
 
-		result = append(result, subscription.HandlerSubscription{
+		res = append(res, subscription.HandlerSubscription{
 			Rule: subscription.Rule{
 				QueueIDs: queueIDs,
 				Regexp:   re,
@@ -169,29 +175,19 @@ func (r RemoteConsumerGateway) GetSubscriptions(
 		}
 	}
 
-	return result, nil
+	return res, nil
 }
 
-func (r RemoteConsumerGateway) Send(handlerURL string) func(context.Context, any) error {
-	return func(ctx context.Context, data any) error {
+func (r RemoteSubscriptions) Send(handlerURL string) func(context.Context, []byte) error {
+	return func(ctx context.Context, data []byte) error {
 		const Op = "RemoteGateway.Send"
 
-		// 1. 序列化 JSON
-		body, err := json.Marshal(data)
-		if err != nil {
-			return fault.OpError{
-				Op:    Op,
-				Err:   fmt.Errorf("%w: %v", ErrEncode, err),
-				Retry: config.RetryForbidden,
-			}
-		}
-
-		// 2. 创建 HTTP 请求
+		// 1. 创建 HTTP 请求
 		req, err := http.NewRequestWithContext(
 			ctx,
 			http.MethodPost,
 			handlerURL,
-			bytes.NewReader(body),
+			bytes.NewReader(data),
 		)
 		if err != nil {
 			return fault.OpError{
@@ -233,4 +229,90 @@ func (r RemoteConsumerGateway) Send(handlerURL string) func(context.Context, any
 
 		return nil
 	}
+}
+
+// RemoteResultReporter 通过 HTTP POST 把处理结果回写到中间件的 HandleResult 路由。
+//
+// NOTE 这只是写在中间件仓库里的一个示例：远程消费者的代码不在这个仓库里，也不会 import 这里的包。
+// 真要给远程消费者用，得在消费者那边另外写一套实现，并把 dto.HandleResultIn / HandleResultOut
+// 这些通用定义搬过去（或者拆成两边都能引用的公共包）。
+// 当前项目聚焦中间件本身，消费端不做实现。
+type RemoteResultReporter struct {
+	client *http.Client
+	url    string
+}
+
+func NewRemoteResultReporter(client *http.Client, url string) RemoteResultReporter {
+	return RemoteResultReporter{client: client, url: url}
+}
+
+func (r RemoteResultReporter) Report(
+	ctx context.Context,
+	res result.Result,
+) (state.State, error) {
+	const Op = "RemoteResultReporter.Report"
+
+	body, err := json.Marshal(dto.HandleResultIn{
+		QueueID:   res.QueueID,
+		GroupName: res.GroupName,
+		Success:   res.Success,
+	})
+	if err != nil {
+		return 0, fault.OpError{
+			Op:    Op,
+			Err:   fmt.Errorf("%w: %v", ErrEncode, err),
+			Retry: config.RetryForbidden,
+		}
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		r.url,
+		bytes.NewReader(body),
+	)
+	if err != nil {
+		return 0, fault.OpError{
+			Op:    Op,
+			Err:   ErrRequestBuild,
+			Retry: config.RetryForbidden,
+		}
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := r.client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return 0, fault.OpError{
+				Op:    Op,
+				Err:   ErrTimeout,
+				Retry: config.RetryAllowed,
+			}
+		}
+		return 0, fault.OpError{
+			Op:    Op,
+			Err:   ErrRequest,
+			Retry: config.RetryAllowed,
+		}
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, fault.OpError{
+			Op:    Op,
+			Err:   fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode),
+			Retry: config.RetryForbidden,
+		}
+	}
+
+	var out dto.HandleResultOut
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return 0, fault.OpError{
+			Op:    Op,
+			Err:   ErrDecode,
+			Retry: config.RetryForbidden,
+		}
+	}
+
+	return out.State, nil
 }

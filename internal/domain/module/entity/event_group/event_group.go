@@ -117,14 +117,14 @@ func (e EventGroup) ApplyResult(success bool, maxRetry int) (EventGroup, error) 
 
 func (e EventGroup) GetClaim(
 	handlerSubscriptions []subscription.HandlerSubscription,
-) (func(context.Context, any) error, error) {
+) (func(context.Context, []byte) error, error) {
 	const Op = "EventGroup.GetClaim"
 	for _, elem := range handlerSubscriptions {
 		if elem.CanClaim(e.QueueID, e.GroupName) {
 			return elem.Send, nil
 		}
 	}
-	return func(ctx context.Context, data any) error {
+	return func(ctx context.Context, data []byte) error {
 			return nil
 		}, fault.OpError{
 			Op:    Op,

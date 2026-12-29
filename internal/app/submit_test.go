@@ -24,7 +24,7 @@ func TestSubmitServiceAddEvent(t *testing.T) {
 		mt := &mockTime{now: time.Now()}
 		svc := NewSubmitService(
 			repo,
-			repository.MemoryTransactionManager{},
+			&repository.MemoryTransactionManager{},
 			mt,
 			1,
 			5*time.Millisecond,
@@ -114,13 +114,13 @@ func TestSubmitServiceScan(t *testing.T) {
 				QueueIDs: []types.QueueID{types.QueueID(1)},
 				Regexp:   regexp.MustCompile("group1"),
 			},
-			Send: func(ctx context.Context, data any) error { return nil },
+			Send: func(ctx context.Context, data []byte) error { return nil },
 		},
 	}
 
 	svc := NewSubmitService(
 		repo,
-		repository.MemoryTransactionManager{},
+		&repository.MemoryTransactionManager{},
 		mt,
 		1,
 		5*time.Millisecond,

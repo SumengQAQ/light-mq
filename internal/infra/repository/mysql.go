@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"time"
 
+	_ "github.com/go-sql-driver/mysql"
+
+	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
@@ -75,11 +78,39 @@ type MySQLTransactionManager struct {
 	db *sql.DB
 }
 
-func (m MySQLTransactionManager) ObtainDatabaseConnection() *sql.DB {
+func NewMySQLTransactionManager(cfg config.DatabaseConfig) (*MySQLTransactionManager, error) {
+	db, err := sql.Open(cfg.Driver, cfg.DSN)
+	if err != nil {
+		return nil, err
+	}
+
+	db.SetMaxOpenConns(cfg.MaxOpenConns)
+	db.SetMaxIdleConns(cfg.MaxIdleConns)
+	db.SetConnMaxLifetime(time.Duration(cfg.ConnMaxLifetime))
+	db.SetConnMaxIdleTime(time.Duration(cfg.ConnMaxIdleTime))
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ConnectTimeout))
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	return &MySQLTransactionManager{db: db}, nil
+}
+
+func (m *MySQLTransactionManager) Close() error {
+	if m.db == nil {
+		return nil
+	}
+	return m.db.Close()
+}
+
+func (m *MySQLTransactionManager) ObtainDatabaseConnection() *sql.DB {
 	return m.db
 }
 
-func (m MySQLTransactionManager) WithinTransaction(
+func (m *MySQLTransactionManager) WithinTransaction(
 	ctx context.Context,
 	repo port.Repository,
 	fn func(ctx context.Context, repo port.Repository) error,

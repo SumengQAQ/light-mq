@@ -3,23 +3,42 @@ package gateway
 import (
 	"context"
 
+	"github.com/SumengQAQ/light-mq/internal/app"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
 )
 
-type LocalConsumerGateway struct {
-	Consumers []port.Consumer
+type LocalSubscriptions struct {
+	consumers []port.Consumer
 }
 
-func (g *LocalConsumerGateway) GetSubscriptions(ctx context.Context) ([]subscription.HandlerSubscription, error) {
-	var result []subscription.HandlerSubscription
+func NewLocalSubscriptions(consumers []port.Consumer) LocalSubscriptions {
+	return LocalSubscriptions{consumers: consumers}
+}
 
-	for _, consumer := range g.Consumers {
-		result = append(
-			result,
+func (g LocalSubscriptions) GetSubscriptions(ctx context.Context) ([]subscription.HandlerSubscription, error) {
+	var res []subscription.HandlerSubscription
+
+	for _, consumer := range g.consumers {
+		res = append(
+			res,
 			consumer.Subscription()...,
 		)
 	}
 
-	return result, nil
+	return res, nil
+}
+
+type LocalResultReporter struct {
+	svc *app.ApplyResultService
+}
+
+func NewLocalResultReporter(svc *app.ApplyResultService) LocalResultReporter {
+	return LocalResultReporter{svc: svc}
+}
+
+func (r LocalResultReporter) Report(ctx context.Context, res result.Result) (state.State, error) {
+	return r.svc.HandleResult(ctx, res)
 }

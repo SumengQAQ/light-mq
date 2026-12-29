@@ -18,7 +18,7 @@ func (f fakeConsumerGateway) GetSubscriptions(ctx context.Context) ([]subscripti
 }
 
 func TestInitializeServiceInitialize(t *testing.T) {
-	noopSend := func(ctx context.Context, data any) error { return nil }
+	noopSend := func(ctx context.Context, data []byte) error { return nil }
 	subscriptions := []subscription.HandlerSubscription{
 		{Send: noopSend},
 		{Send: noopSend},

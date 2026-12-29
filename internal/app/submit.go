@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -232,5 +233,13 @@ func (s SubmitService) submit(ctx context.Context, eventGroup event_group.EventG
 	if err != nil {
 		return err
 	}
-	return sendFunc(ctx, eventGroup)
+	data, err := json.Marshal(eventGroup)
+	if err != nil {
+		return fault.OpError{
+			Op:    "SubmitService.submit",
+			Err:   err,
+			Retry: config.RetryForbidden,
+		}
+	}
+	return sendFunc(ctx, data)
 }
