@@ -39,18 +39,16 @@ func main() {
 
 	client := http.DefaultClient
 
-	reporter := gateway.NewRemoteResultReporter(client, "http://"+*addr+"/results")
+	remote := gateway.NewRemoteClient(client, "http://"+*addr)
 
-	consumer := &remoteconsumer.Consumer{Addr: *consumerAddr, Reporter: reporter}
+	consumer := &remoteconsumer.Consumer{Addr: *consumerAddr, ResultHandler: remote}
 	if err := consumer.Start(ctx); err != nil {
 		panic(err)
 	}
 
 	subscriptions := gateway.NewRemoteSubscriptions(client, []string{"http://" + *consumerAddr})
-	// 本地发事件：直接用本地的 AddEvent 组件
-	submitter := application.Container.NewLocalEventSubmitter()
 
-	if err := application.Start(ctx, subscriptions, reporter, submitter); err != nil {
+	if err := application.Start(ctx, subscriptions); err != nil {
 		panic(err)
 	}
 
@@ -61,7 +59,7 @@ func main() {
 	}()
 
 	id := event_group_id.EventGroupID{QueueID: 1, GroupName: "example_direct_remote"}
-	if _, err := application.Submitter(ctx, id, 1, true, []byte("hello")); err != nil {
+	if _, err := application.SubmitService.AddEvent(ctx, id, 1, true, []byte("hello")); err != nil {
 		slog.Error("submit event failed", "error", err)
 	} else {
 		slog.Info("event submitted", "group", id.GroupName)

@@ -36,6 +36,23 @@ func TestInitializeServiceInitialize(t *testing.T) {
 		}
 	})
 
+	t.Run("可以合并多个网关的订阅", func(t *testing.T) {
+		localSubs := []subscription.HandlerSubscription{{Send: noopSend}}
+		remoteSubs := []subscription.HandlerSubscription{{Send: noopSend}, {Send: noopSend}}
+		svc := NewInitializeService(
+			fakeConsumerGateway{subscriptions: localSubs},
+			fakeConsumerGateway{subscriptions: remoteSubs},
+		)
+
+		got, err := svc.Initialize(context.Background())
+		if err != nil {
+			t.Fatalf("期望没有错误，实际 %v", err)
+		}
+		if len(got) != 3 {
+			t.Fatalf("期望 3 条，实际 %d 条", len(got))
+		}
+	})
+
 	t.Run("网关报错", func(t *testing.T) {
 		errGateway := errors.New("gateway failed")
 		svc := NewInitializeService(fakeConsumerGateway{err: errGateway})

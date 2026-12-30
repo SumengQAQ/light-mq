@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受。`port.EventSubmitter` 函数类型、`gateway` 的本地 / 远程实现、`cmd.App.Start` 的注入以及四个 examples 都已落地；远程实现的单元测试和 MySQL 仓储仍待补充。
+已接受，部分被 ADR-0015 取代。远程参考实现和四个 examples 仍保留（远程参考实现后来合并为 `gateway.RemoteClient`）；关于 `App.Submitter` / `App.Reporter` 注入和本地/远程必须成对选择的部分已由 ADR-0015 取消。
 
 ## 背景
 

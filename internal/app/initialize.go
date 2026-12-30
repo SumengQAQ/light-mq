@@ -9,18 +9,23 @@ import (
 )
 
 type InitializeService struct {
-	consumerGateway port.ConsumerGateway
+	consumerGateways []port.ConsumerGateway
 }
 
-func NewInitializeService(consumerGateway port.ConsumerGateway) InitializeService {
-	return InitializeService{consumerGateway: consumerGateway}
+func NewInitializeService(consumerGateways ...port.ConsumerGateway) InitializeService {
+	return InitializeService{consumerGateways: consumerGateways}
 }
 
 func (s *InitializeService) Initialize(ctx context.Context) ([]subscription.HandlerSubscription, error) {
 	const Op = "InitializeService.Initialize"
-	subscriptions, err := s.consumerGateway.GetSubscriptions(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", Op, err)
+
+	var subscriptions []subscription.HandlerSubscription
+	for _, gateway := range s.consumerGateways {
+		subs, err := gateway.GetSubscriptions(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", Op, err)
+		}
+		subscriptions = append(subscriptions, subs...)
 	}
 	return subscriptions, nil
 }

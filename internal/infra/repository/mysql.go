@@ -117,10 +117,6 @@ func (m *MySQLTransactionManager) Close() error {
 	return m.db.Close()
 }
 
-func (m *MySQLTransactionManager) ObtainDatabaseConnection() *sql.DB {
-	return m.db.DB
-}
-
 func (m *MySQLTransactionManager) DB() *sqlx.DB {
 	return m.db
 }

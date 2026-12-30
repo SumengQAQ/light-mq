@@ -37,14 +37,10 @@ func main() {
 	}
 	defer application.Close()
 
-	reporter := gateway.NewLocalResultReporter(application.ApplyResultService)
-	consumer := localconsumer.New(reporter)
+	consumer := localconsumer.New(application.ApplyResultService)
 	subscriptions := gateway.NewLocalSubscriptions([]port.Consumer{consumer})
 
-	// 远程发事件：HTTP POST /events
-	submitter := gateway.NewRemoteEventSubmitter(http.DefaultClient, "http://"+*addr+"/events")
-
-	if err := application.Start(ctx, subscriptions, reporter, submitter); err != nil {
+	if err := application.Start(ctx, subscriptions); err != nil {
 		panic(err)
 	}
 
@@ -55,8 +51,11 @@ func main() {
 	}()
 	sample.WaitListening(*addr)
 
+	// 远程发事件：HTTP POST /events
+	remote := gateway.NewRemoteClient(http.DefaultClient, "http://"+*addr)
+
 	id := event_group_id.EventGroupID{QueueID: 1, GroupName: "example_http_local"}
-	if _, err := application.Submitter(ctx, id, 1, true, []byte("hello")); err != nil {
+	if _, err := remote.AddEvent(ctx, id, 1, true, []byte("hello")); err != nil {
 		slog.Error("submit event failed", "error", err)
 	} else {
 		slog.Info("event submitted", "group", id.GroupName)

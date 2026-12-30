@@ -12,22 +12,21 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
-	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/dto"
 	"github.com/SumengQAQ/light-mq/internal/infra"
 )
 
 type Router struct {
-	addEvent           port.EventSubmitter
+	submitService      *app.SubmitService
 	applyResultService *app.ApplyResultService
 }
 
 func NewRouter(
-	addEvent port.EventSubmitter,
+	submitService *app.SubmitService,
 	applyResultService *app.ApplyResultService,
 ) Router {
 	return Router{
-		addEvent:           addEvent,
+		submitService:      submitService,
 		applyResultService: applyResultService,
 	}
 }
@@ -78,7 +77,7 @@ func (router Router) AddEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	eventID, err := router.addEvent(
+	eventID, err := router.submitService.AddEvent(
 		r.Context(),
 		event_group_id.EventGroupID{
 			QueueID:   req.QueueID,
@@ -90,7 +89,8 @@ func (router Router) AddEvent(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		switch {
-		case errors.Is(err, event.ErrInvalidSequence):
+		case errors.Is(err, event.ErrInvalidSequence),
+			errors.Is(err, app.ErrQueueOutOfRange):
 			WriteError(w, http.StatusBadRequest, ErrCodeInvalidArgument, err.Error())
 		case errors.Is(err, infra.ErrNotFound):
 			WriteError(w, http.StatusNotFound, ErrCodeEventGroupNotFound, err.Error())

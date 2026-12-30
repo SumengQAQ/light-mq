@@ -11,7 +11,6 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
-	"github.com/SumengQAQ/light-mq/internal/infra/gateway"
 	"github.com/SumengQAQ/light-mq/internal/infra/logging"
 	"github.com/SumengQAQ/light-mq/internal/infra/primary_key"
 	"github.com/SumengQAQ/light-mq/internal/infra/repository"
@@ -78,24 +77,26 @@ func (c *Container) Close() error {
 	return nil
 }
 
-func (c *Container) NewInitializeService(gateway port.ConsumerGateway) *app.InitializeService {
-	return new(app.NewInitializeService(gateway))
+func (c *Container) NewInitializeService(gateways ...port.ConsumerGateway) *app.InitializeService {
+	return new(app.NewInitializeService(gateways...))
 }
 
-func (c *Container) NewLocalEventSubmitter() port.EventSubmitter {
-	return gateway.NewLocalEventSubmitter(
+func (c *Container) NewSubmitService() *app.SubmitService {
+	return new(app.NewSubmitService(
 		c.Repo,
 		c.Tx,
 		c.Time,
+		c.Config.Server.QueueNum,
+		c.Logger,
 		time.Duration(c.Config.Timeout.Unreached),
 		c.PK,
-	)
+	))
 }
 
-func (c *Container) NewSubmitService(
+func (c *Container) NewDistributeService(
 	handlerSubscriptions []subscription.HandlerSubscription,
-) *app.SubmitService {
-	return new(app.NewSubmitService(
+) *app.DistributeService {
+	return new(app.NewDistributeService(
 		c.Repo,
 		c.Tx,
 		c.Time,
@@ -130,7 +131,8 @@ func (c *Container) NewTimeoutService() *app.TimeoutService {
 }
 
 func (c *Container) NewRouter(
+	submitService *app.SubmitService,
 	applyResultService *app.ApplyResultService,
 ) api.Router {
-	return api.NewRouter(c.NewLocalEventSubmitter(), applyResultService)
+	return api.NewRouter(submitService, applyResultService)
 }

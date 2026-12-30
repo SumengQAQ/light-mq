@@ -22,8 +22,8 @@ TLA+ 用来在有限模型里检查动作交错，找状态机和并发时序中
 大多数学生项目做到“能跑起来”就停了：一个 HTTP 接口、一张表、能增删改查就算完成。light-mq 把时间花在了“能跑起来之后”的部分：
 
 - **用 TLA+ 验证并发**：状态机、数据库行为、超时、并发交错分成四层规约，用 TLC 穷举过 6,688 个不同状态，验证互斥、重试上限和两层精化关系；早期 v2 规约还留着一份 2.5 亿状态的检查记录。
-- **本地和远程是同一套接口**：发事件、分发、回写各有本地 / 远程两份实现，统一实现同一个接口，由 `cmd.App.Start` 在装配层注入。本地直接落到业务逻辑、跳过路由和 HTTP，远程才经过 `Router`；换部署方式只换装配时传进去的实现，调用方代码不动。四种组合都有可运行示例。
-- **每个决定都有 ADR**：14 篇架构决策记录，为什么这么选、放弃过什么、代价是什么都写着，不是拍脑袋定的。
+- **本地和远程共用应用服务，可混用**：本地发事件直接调用 `SubmitService.AddEvent`，远程发事件经 `Router` 后调用同一个方法；本地消费者直接调用 `ApplyResultService.HandleResult`，远程消费者 POST `/results` 后调用同一个方法。分发用的 `HandlerSubscription.Send` 本地和远程签名相同，初始化时可以把本地订阅和远程订阅一起收进来。不需要 submitter / reporter 注入，四种组合都有可运行示例。
+- **每个决定都有 ADR**：15 篇架构决策记录，为什么这么选、放弃过什么、代价是什么都写着，不是拍脑袋定的。
 - **纠结错误语义**：错误按层归类，每个错误在产生处就用 `fault.OpError` 带上操作名和重试能力，而不是一路 `if err != nil { return err }`。
 - **把并发问题想在前头**：状态机挡住非法迁移、唯一索引兜底、超时表按序号位置计时、组与组之间单独开事务，这些在代码里都有对应的位置。
 - **文档和代码一起走**：时序图、设计决策、ADR、测试保持同步，过时的描述会被改掉。
@@ -37,24 +37,24 @@ TLA+ 用来在有限模型里检查动作交错，找状态机和并发时序中
 - **领域层**（`internal/domain/module`）
   - 实体：`entity/event`、`entity/event_group`。聚合根是 `EventGroup`，管组级状态和迁移（`MarkProcessing`、`ApplyResult`、三类超时、`GetClaim`）；`Event` 只保留消息本身
   - 值对象：`value/state`（状态和迁移矩阵）、`value/event_group_id`、`value/subscription`（`Rule`、`HandlerSubscription`）、`value/result`、`value/types`
-- **端口**（`internal/domain/port`）：`Repository`、`TransactionManager`、`Time`、`Consumer`、`ConsumerGateway`、`ResultReporter`、`EventSubmitter`、`RetrievePrimaryKey`，领域层只依赖这些接口
-- **应用服务层**（`internal/app`）：`SubmitService`（扫描分发）、`ApplyResultService`、`TimeoutService`、`InitializeService`，负责用例编排和事务边界
-- **装配层**（`cmd`、`internal/container`）：`cmd.App` 提供 `New / Start / Run / Close`，容器负责基础依赖，`Start` 注入订阅网关、结果回写器和事件提交器
+- **端口**（`internal/domain/port`）：`Repository`、`TransactionManager`、`Time`、`Consumer`、`ConsumerGateway`、`RetrievePrimaryKey`，领域层只依赖这些接口
+- **应用服务层**（`internal/app`）：`SubmitService`（接收事件）、`DistributeService`（扫描分发）、`ApplyResultService`、`TimeoutService`、`InitializeService`，负责用例编排和事务边界
+- **装配层**（`cmd`、`internal/container`）：`cmd.App` 提供 `New / Start / Run / Close`，容器负责基础依赖，`Start` 只接收订阅网关（可以同时传本地和远程订阅）并装配应用服务与路由
 - **接口层**（`internal/api`）：HTTP 路由，只做请求解析、错误映射和转发
-- **基础设施层**（`internal/infra`）：`repository` 的内存实现和 MySQL 骨架、`gateway` 的本地 / 远程订阅、结果回写和事件提交、`logging`、`primary_key`
+- **基础设施层**（`internal/infra`）：`repository` 的内存实现和 MySQL 骨架、`gateway` 的本地订阅、远程订阅、远程结果回写和远程事件提交、`logging`、`primary_key`
 
 依赖方向是 `infra → port ← app → domain/module`，`examples → cmd → container` 单向装配，领域层不 import 基础设施。错误也按层归属，见 ADR-0009。
 
 ## 当前能跑什么
 
-- `gateway.NewLocalEventSubmitter`（`port.EventSubmitter`）：本地写事件、维护序号计时表，收到结束事件时清理超界计时
-- `gateway.NewRemoteEventSubmitter`（`port.EventSubmitter`）：通过 HTTP POST `/events` 提交事件
-- `SubmitService.ScanAndSubmit`：按队列定时领取可处理的事件组，事务内 `MarkProcessing`、调用 `GetClaim` 拿到 `Send` 并发送，再写回 `Processing`
+- `SubmitService.AddEvent`：写事件、维护序号计时表，收到结束事件时清理超界计时；`Router.AddEvent` 调用的也是它
+- `gateway.RemoteClient`：远程生产者 / 消费者参考实现，`AddEvent` 与 `SubmitService.AddEvent` 签名一致、内部 POST `/events`；`HandleResult` 与 `ApplyResultService.HandleResult` 签名一致、内部 POST `/results`（仅作参考，远程侧代码不在本仓库）
+- `DistributeService.ScanAndDistribute`：按队列定时领取可处理的事件组，事务内 `MarkProcessing`、调用 `GetClaim` 拿到 `Send` 并发送，再写回 `Processing`
 - `ApplyResultService.HandleResult`：按状态机把处理结果写回组状态
 - `TimeoutService`：三类超时扫描——未到达序号、`Pending` 超时、`Processing` 超时
 - `InitializeService`：从 `ConsumerGateway` 拉取订阅列表
-- `cmd.App`：装配容器、应用服务、订阅网关、结果回写器和事件提交器，启动后台循环与 HTTP 服务
-- `examples/`：`direct-local`、`http-local`、`direct-remote`、`http-remote` 四种发事件 × 消费者组合
+- `cmd.App`：装配容器、应用服务，`Start` 从传入的订阅网关收集订阅（本地/远程可混合），启动后台循环与 HTTP 服务
+- `examples/`：`direct-local`、`http-local`、`direct-remote`、`http-remote` 四种发事件 × 消费者组合，外加 `mixed` 同时混用本地/远程发事件与本地/远程消费者
 - `MemoryRepo` + `MemoryTransactionManager`：内存版仓储和事务，测试全部基于它
 - `MySQLRepo`：方法都还是 `panic("implement me")`
 
@@ -88,7 +88,7 @@ stateDiagram-v2
 
 项目不依赖 Go 进程内的全局锁来保证跨协程、跨实例的一致性。事件组的领取和状态更新交给数据库事务和行级排他锁。
 
-当前应用层的接入方式是 `SubmitService.ScanAndSubmit`：为每个队列起一个协程，按 `scanInterval` 调 `Repository.FindClaimableGroup(queueID)`，拿到 `[]EventGroup` 后在事务里依次 `GetEventGroup`、`MarkProcessing`、`GetClaim` 取得发送函数并调用、`UpdateEventGroupState`。
+当前应用层的接入方式是 `DistributeService.ScanAndDistribute`：为每个队列起一个协程，按 `scanInterval` 调 `Repository.FindClaimableGroup(queueID)`，拿到 `[]EventGroup` 后在事务里依次 `GetEventGroup`、`MarkProcessing`、`GetClaim` 取得发送函数并调用、`UpdateEventGroupState`。
 
 `MemoryRepo` 只做单协程的候选筛选与组装，不模拟行锁。领取分两阶段：先普通查询筛出候选，再对每个候选组单独开事务处理，组与组互不影响。当前每个队列只有一个领取协程，第二阶段不需要加锁；多领取协程时再按组精确 `FOR UPDATE`。见 [ADR-0006](./docs/adr/0006-lock-group-state-when-selecting-candidate.md)。
 
@@ -96,19 +96,19 @@ stateDiagram-v2
 
 ### 本地与远程的统一接入
 
-三条对外边界各自抽象成接口，本地和远程两份实现都放在 `internal/infra/gateway`：
+三个方向都是“本地直接调应用服务，远程走 HTTP 后调到同一个应用服务”，不做 submitter / reporter 的装配注入：
 
-| 阶段 | 接口 | 本地实现 | 远程实现 |
-| --- | --- | --- | --- |
-| 发事件 | `port.EventSubmitter`（函数类型） | `NewLocalEventSubmitter`，直接写事件 | `NewRemoteEventSubmitter`，HTTP POST `/events` |
-| 分发 | `port.ConsumerGateway` + `HandlerSubscription.Send` | `LocalSubscriptions`，直接函数调用 | `RemoteSubscriptions`，HTTP POST 到消费者 |
-| 回写 | `port.ResultReporter` | `LocalResultReporter`，直接调 `HandleResult` | `RemoteResultReporter`，HTTP POST `/results` |
+| 阶段 | 本地 | 远程 |
+| --- | --- | --- |
+| 发事件 | 直接调用 `SubmitService.AddEvent` | `RemoteClient.AddEvent` POST `/events` → `Router.AddEvent` → `SubmitService.AddEvent` |
+| 分发 | 消费者自己声明的 `HandlerSubscription.Send` 函数 | `RemoteSubscriptions` 拉到的订阅，`Send` 是 HTTP POST 到消费者 |
+| 回写 | 直接调用 `ApplyResultService.HandleResult` | `RemoteClient.HandleResult` POST `/results` → `Router.HandleResult` → `ApplyResultService.HandleResult` |
 
-本地入口跳过 HTTP 和 `Router`，直接落到同一份本地业务逻辑；远程入口经过 `Router` 后也落到这份逻辑。`Router` 的 `POST /events` 固定使用本地写事件组件，不接收外部注入的 submitter，避免远程 submitter 向自己再发一次请求。
+分发用的 `HandlerSubscription.Send` 本地和远程签名一致，所以初始化时可以把本地订阅和远程订阅放进同一个列表，同时匹配、同时投递；结果回写也一样，本地直接调应用服务、远程走 `/results`，可以同时存在。
 
-`cmd.App.Start(ctx, gateway, reporter, submitter)` 负责注入，启动方按部署方式选择实现。发事件和消费者是两条独立维度，组合出四个可运行示例：`examples/direct-local`、`examples/http-local`、`examples/direct-remote`、`examples/http-remote`。
+`cmd.App.Start(ctx, gateways...)` 只负责从传入的订阅网关收集订阅并装配 `SubmitService` 和 `Router`（后者固定调用 `SubmitService.AddEvent` 和 `ApplyResultService.HandleResult`）。四个 examples 分别组合本地/远程发事件和本地/远程消费者；本地/远程订阅也可以一起传给 `Start`。
 
-完整决策见 [ADR-0014](./docs/adr/0014-unify-local-remote-interfaces.md)，装配过程见 [装配.md](./docs/装配.md)。
+完整决策见 [ADR-0014](./docs/adr/0014-unify-local-remote-interfaces.md) 和 [ADR-0015](./docs/adr/0015-no-injection-and-mix-local-remote.md)，装配过程见 [装配.md](./docs/装配.md)。
 
 ### 订阅规则与 Handler 路由
 
@@ -150,7 +150,8 @@ flowchart TB
 
     subgraph app[应用服务]
         I[InitializeService]
-        S[SubmitService<br/>ScanAndSubmit]
+        S[SubmitService<br/>AddEvent]
+        D[DistributeService<br/>ScanAndDistribute]
         A[ApplyResultService<br/>HandleResult]
         T[TimeoutService<br/>三类超时扫描]
     end
@@ -159,8 +160,6 @@ flowchart TB
         R[Repository]
         TM[TransactionManager]
         CG[ConsumerGateway]
-        RR[ResultReporter]
-        ES[EventSubmitter]
         TI[Time]
     end
 
@@ -170,10 +169,7 @@ flowchart TB
         MT[MemoryTransactionManager]
         G1[LocalSubscriptions]
         G2[RemoteSubscriptions]
-        G3[LocalResultReporter]
-        G4[RemoteResultReporter]
-        G5[LocalEventSubmitter]
-        G6[RemoteEventSubmitter]
+        G4[RemoteClient<br/>AddEvent / HandleResult]
     end
 
     APP --> I
@@ -183,16 +179,15 @@ flowchart TB
     I --> CG
     S --> R
     S --> TM
+    D --> R
+    D --> TM
     A --> R
     A --> TM
     T --> R
     T --> TM
     CG --> G1
     CG --> G2
-    RR --> G3
     RR --> G4
-    ES --> G5
-    ES --> G6
     R --> M
     R --> MY
     TM --> MT
@@ -262,7 +257,7 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 │   ├── 装配.md                 装配时序图
 │   ├── 时序图.md               当前消息处理时序
 │   └── 设计决策与待确认事项.md
-├── examples/                   四种发事件 × 消费者组合示例
+├── examples/                   四种发事件 × 消费者组合示例 + mixed 混合示例
 ├── internal/
 │   ├── api/                    HTTP 路由
 │   ├── app/                    应用服务：Initialize / Submit / ApplyResult / Timeout
@@ -272,7 +267,7 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 │   ├── domain/
 │   │   ├── module/entity/      event、event_group
 │   │   ├── module/value/       state、subscription、result 等值对象
-│   │   └── port/               Repository、ConsumerGateway、EventSubmitter 等接口
+│   │   └── port/               Repository、ConsumerGateway 等接口
 │   ├── fault/                  OpError 与重试能力
 │   └── infra/
 │       ├── gateway/            本地 / 远程订阅、结果回写和事件提交

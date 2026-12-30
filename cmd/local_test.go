@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SumengQAQ/light-mq/cmd"
+	"github.com/SumengQAQ/light-mq/internal/app"
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
@@ -65,16 +66,16 @@ func (f *localFakePrimaryKey) Get() types.EventID {
 }
 
 // localConsumer 是本地消费者：接收事件组并记录下来，
-// 由测试决定什么时候通过 LocalResultReporter 回写结果。
+// 由测试决定什么时候直接调用 ApplyResultService.HandleResult 回写结果。
 type localConsumer struct {
-	reporter port.ResultReporter
-	rule     subscription.Rule
-	received chan event_group.EventGroup
+	applyResultService *app.ApplyResultService
+	rule               subscription.Rule
+	received           chan event_group.EventGroup
 }
 
-func newLocalConsumer(reporter port.ResultReporter, queueID types.QueueID, pattern string) *localConsumer {
+func newLocalConsumer(applyResultService *app.ApplyResultService, queueID types.QueueID, pattern string) *localConsumer {
 	return &localConsumer{
-		reporter: reporter,
+		applyResultService: applyResultService,
 		rule: subscription.Rule{
 			QueueIDs: []types.QueueID{queueID},
 			Regexp:   regexp.MustCompile(pattern),
@@ -106,7 +107,7 @@ func (c *localConsumer) report(
 	id event_group_id.EventGroupID,
 	success bool,
 ) (state.State, error) {
-	return c.reporter.Report(ctx, result.Result{
+	return c.applyResultService.HandleResult(ctx, result.Result{
 		EventGroupID: id,
 		Success:      success,
 	})
@@ -133,7 +134,7 @@ func (c *localConsumer) expectNoDelivery(t *testing.T, wait time.Duration) {
 }
 
 // localHarness 是“本地到本地”的测试夹具：
-// 本地 submitter + LocalSubscriptions + LocalResultReporter + 本地消费者。
+// 本地 Producer 直接调 SubmitService.AddEvent，本地消费者直接调 ApplyResultService。
 //
 // 内存仓储不模拟行锁，所以测试按步骤串行驱动扫描或单个超时循环，
 // 一次只让一个循环访问仓储；并发语义留给真实数据库验证。
@@ -183,12 +184,10 @@ func newLocalHarness(t *testing.T, cfg config.Config) *localHarness {
 	application.ApplyResultService = application.Container.NewApplyResultService()
 	application.TimeoutService = application.Container.NewTimeoutService()
 
-	reporter := gateway.NewLocalResultReporter(application.ApplyResultService)
-	consumer := newLocalConsumer(reporter, 1, "^test-")
+	consumer := newLocalConsumer(application.ApplyResultService, 1, "^test-")
 	subscriptions := gateway.NewLocalSubscriptions([]port.Consumer{consumer})
-	submitter := application.Container.NewLocalEventSubmitter()
 
-	if err := application.Start(ctx, subscriptions, reporter, submitter); err != nil {
+	if err := application.Start(ctx, subscriptions); err != nil {
 		t.Fatalf("App.Start() = %v", err)
 	}
 
@@ -214,7 +213,7 @@ func (h *localHarness) submit(
 	end bool,
 	payload string,
 ) (types.EventID, error) {
-	return h.app.Submitter(ctx, id, seq, end, []byte(payload))
+	return h.app.SubmitService.AddEvent(ctx, id, seq, end, []byte(payload))
 }
 
 func (h *localHarness) mustSubmit(
@@ -254,13 +253,13 @@ func (h *localHarness) scanForDelivery(t *testing.T) event_group.EventGroup {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- h.app.SubmitService.ScanAndSubmit(ctx)
+		errCh <- h.app.DistributeService.ScanAndDistribute(ctx)
 	}()
 
 	delivered := h.consumer.next(t)
 	cancel()
 	if err := <-errCh; err != nil {
-		t.Fatalf("ScanAndSubmit() = %v", err)
+		t.Fatalf("ScanAndDistribute() = %v", err)
 	}
 	return delivered
 }

@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 	"slices"
 	"sort"
 	"time"
@@ -526,10 +525,6 @@ func (m *MemoryRepo) CleanUpTimeoutTable(
 }
 
 type MemoryTransactionManager struct{}
-
-func (m *MemoryTransactionManager) ObtainDatabaseConnection() *sql.DB {
-	return nil
-}
 
 func (m *MemoryTransactionManager) WithinTransaction(
 	ctx context.Context,

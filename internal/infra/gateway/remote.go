@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/SumengQAQ/light-mq/internal/config"
@@ -17,7 +18,6 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
-	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/dto"
 	"github.com/SumengQAQ/light-mq/internal/fault"
 )
@@ -233,35 +233,86 @@ func (r RemoteSubscriptions) Send(handlerURL string) func(context.Context, []byt
 	}
 }
 
-// RemoteResultReporter 通过 HTTP POST 把处理结果回写到中间件的 HandleResult 路由。
+// RemoteClient 是远程生产者 / 消费者一侧的参考实现：AddEvent 和 HandleResult
+// 的名字、参数和返回值都和中间件的应用服务一致，但内部是 HTTP 请求。
 //
-// NOTE 这只是写在中间件仓库里的一个示例：远程消费者的代码不在这个仓库里，也不会 import 这里的包。
-// 真要给远程消费者用，得在消费者那边另外写一套实现，并把 dto.HandleResultIn / HandleResultOut
-// 这些通用定义搬过去（或者拆成两边都能引用的公共包）。
-// 当前项目聚焦中间件本身，消费端不做实现。
-type RemoteResultReporter struct {
-	client *http.Client
-	url    string
+// NOTE 这只是写在中间件仓库里的示例，仅供参考：远程生产者 / 消费者的代码不在这个仓库里，
+// 也不会 import 这里的包。真要给远程侧使用，需要把 dto.AddEventIn / AddEventOut /
+// HandleResultIn / HandleResultOut 这些定义搬过去（或者拆成两边都能引用的公共包）。
+type RemoteClient struct {
+	client  *http.Client
+	baseURL string
 }
 
-func NewRemoteResultReporter(client *http.Client, url string) RemoteResultReporter {
-	return RemoteResultReporter{client: client, url: url}
+func NewRemoteClient(client *http.Client, baseURL string) *RemoteClient {
+	return &RemoteClient{
+		client:  client,
+		baseURL: strings.TrimRight(baseURL, "/"),
+	}
 }
 
-func (r RemoteResultReporter) Report(
+// AddEvent 与 app.SubmitService.AddEvent 签名一致，实际通过 HTTP POST /events 提交事件。
+func (c *RemoteClient) AddEvent(
+	ctx context.Context,
+	eventGroupID event_group_id.EventGroupID,
+	seq int,
+	end bool,
+	payload []byte,
+) (types.EventID, error) {
+	var out dto.AddEventOut
+	err := c.post(
+		ctx,
+		"RemoteClient.AddEvent",
+		"/events",
+		dto.AddEventIn{
+			QueueID:   eventGroupID.QueueID,
+			GroupName: eventGroupID.GroupName,
+			Seq:       seq,
+			End:       end,
+			Payload:   payload,
+		},
+		&out,
+	)
+	if err != nil {
+		return "", err
+	}
+	return out.EventID, nil
+}
+
+// HandleResult 与 app.ApplyResultService.HandleResult 签名一致，实际通过 HTTP POST /results 回写结果。
+func (c *RemoteClient) HandleResult(
 	ctx context.Context,
 	res result.Result,
 ) (state.State, error) {
-	const Op = "RemoteResultReporter.Report"
-
-	body, err := json.Marshal(dto.HandleResultIn{
-		QueueID:   res.QueueID,
-		GroupName: res.GroupName,
-		Success:   res.Success,
-	})
+	var out dto.HandleResultOut
+	err := c.post(
+		ctx,
+		"RemoteClient.HandleResult",
+		"/results",
+		dto.HandleResultIn{
+			QueueID:   res.QueueID,
+			GroupName: res.GroupName,
+			Success:   res.Success,
+		},
+		&out,
+	)
 	if err != nil {
-		return 0, fault.OpError{
-			Op:    Op,
+		return 0, err
+	}
+	return out.State, nil
+}
+
+func (c *RemoteClient) post(
+	ctx context.Context,
+	op string,
+	path string,
+	in any,
+	out any,
+) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return fault.OpError{
+			Op:    op,
 			Err:   fmt.Errorf("%w: %v", ErrEncode, err),
 			Retry: config.RetryForbidden,
 		}
@@ -270,29 +321,29 @@ func (r RemoteResultReporter) Report(
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		r.url,
+		c.baseURL+path,
 		bytes.NewReader(body),
 	)
 	if err != nil {
-		return 0, fault.OpError{
-			Op:    Op,
+		return fault.OpError{
+			Op:    op,
 			Err:   ErrRequestBuild,
 			Retry: config.RetryForbidden,
 		}
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := r.client.Do(req)
+	resp, err := c.client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return 0, fault.OpError{
-				Op:    Op,
+			return fault.OpError{
+				Op:    op,
 				Err:   ErrTimeout,
 				Retry: config.RetryAllowed,
 			}
 		}
-		return 0, fault.OpError{
-			Op:    Op,
+		return fault.OpError{
+			Op:    op,
 			Err:   ErrRequest,
 			Retry: config.RetryAllowed,
 		}
@@ -300,104 +351,20 @@ func (r RemoteResultReporter) Report(
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, fault.OpError{
-			Op:    Op,
+		return fault.OpError{
+			Op:    op,
 			Err:   fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode),
 			Retry: config.RetryForbidden,
 		}
 	}
 
-	var out dto.HandleResultOut
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return 0, fault.OpError{
-			Op:    Op,
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fault.OpError{
+			Op:    op,
 			Err:   ErrDecode,
 			Retry: config.RetryForbidden,
 		}
 	}
 
-	return out.State, nil
-}
-
-// NewRemoteEventSubmitter 通过 HTTP POST /events 把事件提交给中间件。
-//
-// NOTE 这只是写在中间件仓库里的一个示例：远程生产者的代码不在这个仓库里，也不会 import 这里的包。
-// 真要给远程生产者用，得在生产者那边另外写一套实现，并把 dto.AddEventIn / AddEventOut
-// 这些通用定义搬过去（或者拆成两边都能引用的公共包）。
-func NewRemoteEventSubmitter(client *http.Client, url string) port.EventSubmitter {
-	return func(
-		ctx context.Context,
-		eventGroupID event_group_id.EventGroupID,
-		seq int,
-		end bool,
-		payload []byte,
-	) (types.EventID, error) {
-		const Op = "RemoteEventSubmitter.AddEvent"
-
-		body, err := json.Marshal(dto.AddEventIn{
-			QueueID:   eventGroupID.QueueID,
-			GroupName: eventGroupID.GroupName,
-			Seq:       seq,
-			End:       end,
-			Payload:   payload,
-		})
-		if err != nil {
-			return "", fault.OpError{
-				Op:    Op,
-				Err:   fmt.Errorf("%w: %v", ErrEncode, err),
-				Retry: config.RetryForbidden,
-			}
-		}
-
-		req, err := http.NewRequestWithContext(
-			ctx,
-			http.MethodPost,
-			url,
-			bytes.NewReader(body),
-		)
-		if err != nil {
-			return "", fault.OpError{
-				Op:    Op,
-				Err:   ErrRequestBuild,
-				Retry: config.RetryForbidden,
-			}
-		}
-		req.Header.Set("Content-Type", "application/json")
-
-		resp, err := client.Do(req)
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				return "", fault.OpError{
-					Op:    Op,
-					Err:   ErrTimeout,
-					Retry: config.RetryAllowed,
-				}
-			}
-			return "", fault.OpError{
-				Op:    Op,
-				Err:   ErrRequest,
-				Retry: config.RetryAllowed,
-			}
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return "", fault.OpError{
-				Op:    Op,
-				Err:   fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode),
-				Retry: config.RetryForbidden,
-			}
-		}
-
-		var out dto.AddEventOut
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-			return "", fault.OpError{
-				Op:    Op,
-				Err:   ErrDecode,
-				Retry: config.RetryForbidden,
-			}
-		}
-
-		return out.EventID, nil
-	}
+	return nil
 }

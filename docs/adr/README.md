@@ -19,7 +19,8 @@
 | [ADR-0011](./0011-refine-database-model-from-state-machine.md)         | 按事件组状态机与数据库行为分层重构 TLA+ 规约   | 已接受                       | 单组数据库模型已通过安全性精化检查，超时与锁待建模                                                                            |
 | [ADR-0012](./0012-complete-concurrent-database-formal-verification.md) | 完成并发数据库行为的阶段性形式化验证           | 已接受                       | 核心状态机、抽象数据库及并发数据库规约已通过 TLC 模型检查；本阶段形式化工作告一段落，后续以数据库实现和并发测试为主           |
 | [ADR-0013](./0013-static-consumer-subscriptions.md)                    | 由消费者声明静态订阅规则并在初始化时构建路由表 | 已接受                       | 订阅值对象、Consumer / ConsumerGateway、InitializeService 收集、GetClaim 匹配与远程 Send 已实现；本地 Send 示例和测试待补     |
-| [ADR-0014](./0014-unify-local-remote-interfaces.md)                    | 统一本地与远程接口并在装配层注入               | 已接受                       | `EventSubmitter` 函数类型、gateway 本地 / 远程实现、`Start` 注入和四个 examples 已落地；远程单元测试和 MySQL 集成验证待补     |
+| [ADR-0014](./0014-unify-local-remote-interfaces.md)                    | 统一本地与远程接口并在装配层注入               | 已接受，部分被 ADR-0015 取代 | 本地/远程统一签名和四个 examples 仍有效；`Start` 注入 submitter/reporter 和成对选择的部分已被取消 |
+| [ADR-0015](./0015-no-injection-and-mix-local-remote.md)                | 取消事件入口与结果回写的装配注入，允许本地和远程混用 | 已接受 | 本地直接调用应用服务，远程经 Router 后调用同一个应用服务；`Start` 接收可变数量的订阅网关 |
 
 ## 按状态查看
 
@@ -36,7 +37,8 @@
 - **ADR-0011**：以核心状态机约束单组数据库操作，当前验证安全性精化，且已补充后续补充超时与并发领取。
 - **ADR-0012**：完成核心状态机、抽象数据库及并发数据库的分层 TLA+ 建模，通过 TLC 验证当前范围内的安全性、精化及状态性质；本阶段形式化工作暂告一段落，后续转向数据库实现与并发测试。
 - **ADR-0013**：由消费者声明静态订阅规则并在初始化时构建路由表；订阅值对象、网关接口、`InitializeService` 收集、`EventGroup.GetClaim` 匹配与远程 `Send` 已实现，本地 `Send` 示例和测试待补。
-- **ADR-0014**：发事件、结果回写和订阅拉取在本地与远程之间统一接口，由 `cmd.App.Start` 注入；`Router` 固定调用本地写事件组件，本地入口跳过 HTTP，`SubmitService` 只保留扫描分发。
+- **ADR-0014**：发事件、结果回写和订阅拉取在本地与远程之间统一接口，本地入口跳过 HTTP，远程经 `Router`；其中 `Start` 注入 submitter/reporter 和成对选择的部分已由 ADR-0015 取代。
+- **ADR-0015**：取消事件入口与结果回写的装配注入；本地直接调用应用服务，远程经 `Router` 后调用同一个应用服务；`Start` 可同时接收本地和远程订阅网关。
 
 ### 实施中
 

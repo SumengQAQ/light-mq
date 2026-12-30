@@ -2,14 +2,11 @@ package port
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
@@ -76,7 +73,6 @@ type Time interface {
 }
 
 type TransactionManager interface {
-	ObtainDatabaseConnection() *sql.DB
 	WithinTransaction(
 		ctx context.Context,
 		repo Repository,
@@ -91,18 +87,6 @@ type Consumer interface {
 type ConsumerGateway interface {
 	GetSubscriptions(ctx context.Context) ([]subscription.HandlerSubscription, error)
 }
-
-type ResultReporter interface {
-	Report(ctx context.Context, result result.Result) (state.State, error)
-}
-
-type EventSubmitter func(
-	ctx context.Context,
-	eventGroupID event_group_id.EventGroupID,
-	seq int,
-	end bool,
-	payload []byte,
-) (types.EventID, error)
 
 type RetrievePrimaryKey interface {
 	Get() types.EventID

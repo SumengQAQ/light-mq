@@ -39,20 +39,18 @@ func main() {
 
 	client := http.DefaultClient
 
-	// 远程消费者处理完把结果 POST 到中间件的 /results
-	reporter := gateway.NewRemoteResultReporter(client, "http://"+*addr+"/results")
+	// 远程客户端：HandleResult POST /results，AddEvent POST /events
+	remote := gateway.NewRemoteClient(client, "http://"+*addr)
 
 	// 模拟远程消费者：起一个 HTTP 服务，提供订阅和接收事件
-	consumer := &remoteconsumer.Consumer{Addr: *consumerAddr, Reporter: reporter}
+	consumer := &remoteconsumer.Consumer{Addr: *consumerAddr, ResultHandler: remote}
 	if err := consumer.Start(ctx); err != nil {
 		panic(err)
 	}
 
 	subscriptions := gateway.NewRemoteSubscriptions(client, []string{"http://" + *consumerAddr})
-	// 远程发事件：HTTP POST /events
-	submitter := gateway.NewRemoteEventSubmitter(client, "http://"+*addr+"/events")
 
-	if err := application.Start(ctx, subscriptions, reporter, submitter); err != nil {
+	if err := application.Start(ctx, subscriptions); err != nil {
 		panic(err)
 	}
 
@@ -63,8 +61,9 @@ func main() {
 	}()
 	sample.WaitListening(*addr)
 
+	// 远程发事件：HTTP POST /events
 	id := event_group_id.EventGroupID{QueueID: 1, GroupName: "example_http_remote"}
-	if _, err := application.Submitter(ctx, id, 1, true, []byte("hello")); err != nil {
+	if _, err := remote.AddEvent(ctx, id, 1, true, []byte("hello")); err != nil {
 		slog.Error("submit event failed", "error", err)
 	} else {
 		slog.Info("event submitted", "group", id.GroupName)

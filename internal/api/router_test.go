@@ -16,7 +16,6 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/dto"
-	"github.com/SumengQAQ/light-mq/internal/infra/gateway"
 	"github.com/SumengQAQ/light-mq/internal/infra/primary_key"
 	"github.com/SumengQAQ/light-mq/internal/infra/repository"
 )
@@ -31,7 +30,15 @@ func newTestRouter(t *testing.T) (Router, *repository.MemoryRepo) {
 
 	repo := repository.NewMemoryRepo()
 	tx := &repository.MemoryTransactionManager{}
-	addEvent := gateway.NewLocalEventSubmitter(repo, tx, realTime{}, time.Second, &primary_key.Snowflake{})
+	submitService := app.NewSubmitService(
+		repo,
+		tx,
+		realTime{},
+		1,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		time.Second,
+		&primary_key.Snowflake{},
+	)
 	applyResultService := app.NewApplyResultService(
 		repo,
 		tx,
@@ -40,7 +47,7 @@ func newTestRouter(t *testing.T) (Router, *repository.MemoryRepo) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 
-	return NewRouter(addEvent, &applyResultService), repo
+	return NewRouter(&submitService, &applyResultService), repo
 }
 
 func postAddEvent(t *testing.T, router Router, body string) *httptest.ResponseRecorder {
@@ -74,6 +81,15 @@ func TestRouterAddEvent(t *testing.T) {
 
 	t.Run("seq 为 0 返回 400", func(t *testing.T) {
 		body := `{"queue_id":1,"group_name":"group2","seq":0,"end":false,"payload":"aGVsbG8="}`
+
+		rec := postAddEvent(t, router, body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("期望 400，实际 %d：%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("队列超出范围返回 400", func(t *testing.T) {
+		body := `{"queue_id":2,"group_name":"group-bad","seq":1,"end":true,"payload":"aGVsbG8="}`
 
 		rec := postAddEvent(t, router, body)
 		if rec.Code != http.StatusBadRequest {

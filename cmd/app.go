@@ -15,15 +15,14 @@ import (
 
 // App 是装配好的中间件：应用服务、路由和相关依赖都在这里。
 //
-// cmd 不是入口，不提供 main；examples 里的 local / remote 各自建好
-// 自己的 ConsumerGateway（以及 ResultReporter）后调用这里的 New / Start / Run。
+// cmd 不是入口，不提供 main；examples 建好自己的 ConsumerGateway 后调用这里的
+// New / Start / Run。本地消费者和远程消费者的订阅网关可以同时传给 Start。
 type App struct {
 	Container *container.Container
 
+	DistributeService  *app.DistributeService
 	ApplyResultService *app.ApplyResultService
 	TimeoutService     *app.TimeoutService
-	Reporter           port.ResultReporter
-	Submitter          port.EventSubmitter
 
 	SubmitService *app.SubmitService
 	Router        api.Router
@@ -43,28 +42,26 @@ func New(cfg config.Config, env config.Env) (*App, error) {
 	}, nil
 }
 
-// Start 用注入的 ConsumerGateway 收集订阅、注入 ResultReporter 和
-// EventSubmitter，并装配 SubmitService 和 Router。
+// Start 从传入的 ConsumerGateway 收集订阅并装配 SubmitService、DistributeService 和 Router。
 //
-// Router 的 POST /events 固定使用本地的 AddEvent 组件
-// 注入的 submitter 是给调用方发事件用的（本地直接调用或远程 HTTP 都可）。
+// 本地订阅和远程订阅都只是一个 HandlerSubscription，可以同时传入多个网关。
+// 本地和远程发事件都落到 SubmitService.AddEvent；本地消费者回写结果也直接
+// 调用 ApplyResultService.HandleResult。DistributeService 依赖订阅列表，所以
+// 只能在收集完订阅之后创建。
 func (a *App) Start(
 	ctx context.Context,
-	gateway port.ConsumerGateway,
-	reporter port.ResultReporter,
-	submitter port.EventSubmitter,
+	gateways ...port.ConsumerGateway,
 ) error {
-	initializeService := a.Container.NewInitializeService(gateway)
+	initializeService := a.Container.NewInitializeService(gateways...)
 
 	subscriptions, err := initializeService.Initialize(ctx)
 	if err != nil {
 		return err
 	}
 
-	a.Reporter = reporter
-	a.Submitter = submitter
-	a.SubmitService = a.Container.NewSubmitService(subscriptions)
-	a.Router = a.Container.NewRouter(a.ApplyResultService)
+	a.SubmitService = a.Container.NewSubmitService()
+	a.DistributeService = a.Container.NewDistributeService(subscriptions)
+	a.Router = a.Container.NewRouter(a.SubmitService, a.ApplyResultService)
 	return nil
 }
 
@@ -73,8 +70,8 @@ func (a *App) Run(ctx context.Context, addr string) error {
 	logger := a.Container.Logger
 
 	go func() {
-		if err := a.SubmitService.ScanAndSubmit(ctx); err != nil {
-			logger.Error("scan and submit stopped", "error", err)
+		if err := a.DistributeService.ScanAndDistribute(ctx); err != nil {
+			logger.Error("scan and distribute stopped", "error", err)
 		}
 	}()
 	go func() {

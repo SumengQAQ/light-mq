@@ -10,16 +10,23 @@ import (
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
-	"github.com/SumengQAQ/light-mq/internal/domain/port"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/dto"
 )
 
 // Consumer 模拟一个远程消费者：它自己起一个 HTTP 服务，
 // 中间件通过 RemoteSubscriptions 来拉订阅、POST 事件组；
-// 处理完之后用 Reporter（RemoteResultReporter）把结果回写到中间件的 /results。
+// 处理完之后通过 ResultHandler（远程示例是 gateway.RemoteClient）把结果回写到中间件的 /results。
+type ResultHandler interface {
+	HandleResult(ctx context.Context, res result.Result) (state.State, error)
+}
+
 type Consumer struct {
-	Addr     string
-	Reporter port.ResultReporter
+	Addr          string
+	ResultHandler ResultHandler
+	// QueueIDs / Pattern 留空时使用默认值（队列 1，example_.+）。
+	QueueIDs []string
+	Pattern  string
 }
 
 // Start 启动 HTTP 服务并立即返回（已经 listen 完），ctx 取消时会自动 Shutdown。
@@ -30,10 +37,19 @@ func (c *Consumer) Start(ctx context.Context) error {
 
 	// 中间件 RemoteSubscriptions.GetSubscriptions 请求这个地址拿订阅
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		queueIDs := c.QueueIDs
+		if len(queueIDs) == 0 {
+			queueIDs = []string{"1"}
+		}
+		pattern := c.Pattern
+		if pattern == "" {
+			pattern = "example_.+"
+		}
+
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(dto.SubscriptionDTO{
-			QueueIDs:   []string{"1"},
-			Pattern:    "example_.+",
+			QueueIDs:   queueIDs,
+			Pattern:    pattern,
 			HandlerURL: handlerURL,
 		})
 	})
@@ -53,7 +69,7 @@ func (c *Consumer) Start(ctx context.Context) error {
 			// 模拟业务处理
 			time.Sleep(50 * time.Millisecond)
 
-			if _, err := c.Reporter.Report(context.Background(), result.Result{
+			if _, err := c.ResultHandler.HandleResult(context.Background(), result.Result{
 				EventGroupID: group.EventGroupID,
 				Success:      true,
 			}); err != nil {

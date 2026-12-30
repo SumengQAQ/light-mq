@@ -36,14 +36,10 @@ func main() {
 	}
 	defer application.Close()
 
-	reporter := gateway.NewLocalResultReporter(application.ApplyResultService)
-	consumer := localconsumer.New(reporter)
+	consumer := localconsumer.New(application.ApplyResultService)
 	subscriptions := gateway.NewLocalSubscriptions([]port.Consumer{consumer})
 
-	// 本地发事件：直接用本地的 AddEvent 组件
-	submitter := application.Container.NewLocalEventSubmitter()
-
-	if err := application.Start(ctx, subscriptions, reporter, submitter); err != nil {
+	if err := application.Start(ctx, subscriptions); err != nil {
 		panic(err)
 	}
 
@@ -54,7 +50,7 @@ func main() {
 	}()
 
 	id := event_group_id.EventGroupID{QueueID: 1, GroupName: "example_direct_local"}
-	if _, err := application.Submitter(ctx, id, 1, true, []byte("hello")); err != nil {
+	if _, err := application.SubmitService.AddEvent(ctx, id, 1, true, []byte("hello")); err != nil {
 		slog.Error("submit event failed", "error", err)
 	} else {
 		slog.Info("event submitted", "group", id.GroupName)
