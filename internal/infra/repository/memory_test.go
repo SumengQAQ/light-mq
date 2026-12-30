@@ -50,66 +50,52 @@ func TestFindClaimableGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 1,
-						End: false,
+						EventID:   "1",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       1,
+						End:       false,
 					},
 					PK(2): {
-						MessageID: "2",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 2,
-						End: false,
+						EventID:   "2",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       2,
+						End:       false,
 					},
 					PK(3): {
-						MessageID: "3",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   2,
-							GroupName: "group1",
-						},
-						Seq: 1,
-						End: false,
+						EventID:   "3",
+						QueueID:   2,
+						GroupName: "group1",
+						Seq:       1,
+						End:       false,
 					},
 					PK(4): {
-						MessageID: "4",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group2",
-						},
-						Seq: 1,
-						End: false,
+						EventID:   "4",
+						QueueID:   1,
+						GroupName: "group2",
+						Seq:       1,
+						End:       false,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Amount: 3,
-						End:    false,
+						QueueID:   1,
+						GroupName: "group1",
+						Amount:    3,
+						End:       false,
 					},
 					PK(2): {
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   2,
-							GroupName: "group1",
-						},
-						Amount: 1,
-						End:    false,
+						QueueID:   2,
+						GroupName: "group1",
+						Amount:    1,
+						End:       false,
 					},
 					PK(3): {
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group2",
-						},
-						Amount: 1,
-						End:    false,
+						QueueID:   1,
+						GroupName: "group2",
+						Amount:    1,
+						End:       false,
 					},
 				},
 				eventTableNextPK:      5,
@@ -123,44 +109,36 @@ func TestFindClaimableGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 1,
-						End: false,
+						EventID:   "1",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       1,
+						End:       false,
 					},
 					PK(2): {
-						MessageID: "2",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 2,
-						End: false,
+						EventID:   "2",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       2,
+						End:       false,
 					},
 					PK(3): {
-						MessageID: "3",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 3,
-						End: true,
+						EventID:   "3",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       3,
+						End:       true,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Amount: 3,
-						State:  state.Pending,
-						Retry:  0,
-						End:    true,
-						EndSeq: 3,
+						QueueID:   1,
+						GroupName: "group1",
+						Amount:    3,
+						State:     state.Pending,
+						Retry:     0,
+						End:       true,
+						EndSeq:    3,
 					},
 				},
 				eventTableNextPK:      4,
@@ -212,44 +190,36 @@ func TestFindClaimableGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 1,
-						End: false,
+						EventID:   "1",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       1,
+						End:       false,
 					},
 					PK(2): {
-						MessageID: "2",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 2,
-						End: false,
+						EventID:   "2",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       2,
+						End:       false,
 					},
 					PK(3): {
-						MessageID: "3",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 3,
-						End: true,
+						EventID:   "3",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       3,
+						End:       true,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Amount: 3,
-						State:  state.Processing,
-						Retry:  0,
-						End:    true,
-						EndSeq: 3,
+						QueueID:   1,
+						GroupName: "group1",
+						Amount:    3,
+						State:     state.Processing,
+						Retry:     0,
+						End:       true,
+						EndSeq:    3,
 					},
 				},
 				eventTableNextPK:      4,
@@ -263,44 +233,36 @@ func TestFindClaimableGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 1,
-						End: false,
+						EventID:   "1",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       1,
+						End:       false,
 					},
 					PK(2): {
-						MessageID: "2",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 2,
-						End: false,
+						EventID:   "2",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       2,
+						End:       false,
 					},
 					PK(3): {
-						MessageID: "3",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 3,
-						End: true,
+						EventID:   "3",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       3,
+						End:       true,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Amount: 3,
-						State:  state.Success,
-						Retry:  0,
-						End:    true,
-						EndSeq: 3,
+						QueueID:   1,
+						GroupName: "group1",
+						Amount:    3,
+						State:     state.Success,
+						Retry:     0,
+						End:       true,
+						EndSeq:    3,
 					},
 				},
 				eventTableNextPK:      4,
@@ -314,44 +276,36 @@ func TestFindClaimableGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 1,
-						End: false,
+						EventID:   "1",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       1,
+						End:       false,
 					},
 					PK(2): {
-						MessageID: "2",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 2,
-						End: false,
+						EventID:   "2",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       2,
+						End:       false,
 					},
 					PK(3): {
-						MessageID: "3",
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Seq: 3,
-						End: true,
+						EventID:   "3",
+						QueueID:   1,
+						GroupName: "group1",
+						Seq:       3,
+						End:       true,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
-						EventGroupID: event_group_id.EventGroupID{
-							QueueID:   1,
-							GroupName: "group1",
-						},
-						Amount: 3,
-						State:  state.Dead,
-						Retry:  0,
-						End:    true,
-						EndSeq: 3,
+						QueueID:   1,
+						GroupName: "group1",
+						Amount:    3,
+						State:     state.Dead,
+						Retry:     0,
+						End:       true,
+						EndSeq:    3,
 					},
 				},
 				eventTableNextPK:      4,
@@ -395,7 +349,7 @@ func TestAddNewEvent(t *testing.T) {
 	t.Run("唯一键冲突", func(t *testing.T) {
 		memoryRepo := MemoryRepo{
 			eventTable: map[PK]EventDB{
-				PK(1): {MessageID: "1"},
+				PK(1): {EventID: "1"},
 			},
 			eventTableNextPK: 2,
 		}
@@ -409,7 +363,7 @@ func TestAddNewEvent(t *testing.T) {
 	t.Run("同事件组内偏移量冲突（内容一样）", func(t *testing.T) {
 		memoryRepo := MemoryRepo{
 			eventTable: map[PK]EventDB{
-				PK(1): {MessageID: "1", Seq: 1},
+				PK(1): {EventID: "1", Seq: 1},
 			},
 			eventTableNextPK: 2,
 		}
@@ -423,7 +377,7 @@ func TestAddNewEvent(t *testing.T) {
 	t.Run("同事件组内偏移量冲突（内容不一样）", func(t *testing.T) {
 		memoryRepo := MemoryRepo{
 			eventTable: map[PK]EventDB{
-				PK(1): {MessageID: "1", Seq: 1, End: true},
+				PK(1): {EventID: "1", Seq: 1, End: true},
 			},
 			eventTableNextPK: 2,
 		}
@@ -438,9 +392,9 @@ func TestAddNewEvent(t *testing.T) {
 		memoryRepo := MemoryRepo{
 			eventTable: map[PK]EventDB{
 				PK(1): {
-					MessageID: "1",
-					Seq:       1,
-					End:       false,
+					EventID: "1",
+					Seq:     1,
+					End:     false,
 				},
 			},
 			eventGroupStateTable: map[PK]EventGroupStateDB{
@@ -488,7 +442,7 @@ func TestAddNewEvent(t *testing.T) {
 			name: "截止消息正常写入",
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
-					PK(1): {MessageID: "1", Seq: 1, End: false},
+					PK(1): {EventID: "1", Seq: 1, End: false},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
@@ -517,9 +471,9 @@ func TestAddNewEvent(t *testing.T) {
 			name: "截止消息正常写入，并清理Seq比截止还大的消息",
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
-					PK(1): {MessageID: "1", Seq: 1, End: false},
-					PK(2): {MessageID: "2", Seq: 3, End: false},
-					PK(3): {MessageID: "3", Seq: 4, End: false},
+					PK(1): {EventID: "1", Seq: 1, End: false},
+					PK(2): {EventID: "2", Seq: 3, End: false},
+					PK(3): {EventID: "3", Seq: 4, End: false},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
@@ -574,8 +528,8 @@ func TestAddNewEvent(t *testing.T) {
 			name: "不能重复写入截止事件（Seq更小）",
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
-					PK(1): {MessageID: "1", Seq: 1, End: false},
-					PK(2): {MessageID: "2", Seq: 3, End: true},
+					PK(1): {EventID: "1", Seq: 1, End: false},
+					PK(2): {EventID: "2", Seq: 3, End: true},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
@@ -603,8 +557,8 @@ func TestAddNewEvent(t *testing.T) {
 			name: "不能重复写入截止事件（Seq更大）",
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
-					PK(1): {MessageID: "1", Seq: 1, End: false},
-					PK(2): {MessageID: "2", Seq: 3, End: true},
+					PK(1): {EventID: "1", Seq: 1, End: false},
+					PK(2): {EventID: "2", Seq: 3, End: true},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
@@ -661,8 +615,8 @@ func TestAddNewEvent(t *testing.T) {
 
 		memoryRepo := MemoryRepo{
 			eventTable: map[PK]EventDB{
-				PK(1): {MessageID: "1", Seq: 1, End: false},
-				PK(2): {MessageID: "2", Seq: 3, End: true},
+				PK(1): {EventID: "1", Seq: 1, End: false},
+				PK(2): {EventID: "2", Seq: 3, End: true},
 			},
 			eventGroupStateTable: map[PK]EventGroupStateDB{
 				PK(1): eventGroupStateDB,
@@ -689,8 +643,8 @@ func TestAddNewEvent(t *testing.T) {
 	t.Run("组截止后接受Seq比EndSeq小的事件", func(t *testing.T) {
 		memoryRepo := MemoryRepo{
 			eventTable: map[PK]EventDB{
-				PK(1): {MessageID: "1", Seq: 1, End: false},
-				PK(2): {MessageID: "2", Seq: 3, End: true},
+				PK(1): {EventID: "1", Seq: 1, End: false},
+				PK(2): {EventID: "2", Seq: 3, End: true},
 			},
 			eventGroupStateTable: map[PK]EventGroupStateDB{
 				PK(1): {
@@ -910,14 +864,14 @@ func TestGetEventGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						Seq:       1,
-						End:       false,
+						EventID: "1",
+						Seq:     1,
+						End:     false,
 					},
 					PK(2): {
-						MessageID: "2",
-						Seq:       2,
-						End:       true,
+						EventID: "2",
+						Seq:     2,
+						End:     true,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
@@ -946,9 +900,9 @@ func TestGetEventGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						Seq:       1,
-						End:       false,
+						EventID: "1",
+						Seq:     1,
+						End:     false,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
@@ -976,9 +930,9 @@ func TestGetEventGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						Seq:       2,
-						End:       true,
+						EventID: "1",
+						Seq:     2,
+						End:     true,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
@@ -1006,9 +960,9 @@ func TestGetEventGroup(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTable: map[PK]EventDB{
 					PK(1): {
-						MessageID: "1",
-						Seq:       1,
-						End:       false,
+						EventID: "1",
+						Seq:     1,
+						End:     false,
 					},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
@@ -1068,9 +1022,8 @@ func TestEnableEventTimer(t *testing.T) {
 			leSeq: 1,
 			want: map[PK]EventTimeoutDB{
 				PK(1): {
-					EventGroupID: event_group_id.EventGroupID{},
-					Seq:          1,
-					Timeout:      config.Permanent,
+					Seq:     1,
+					Timeout: config.Permanent,
 				},
 			},
 		},
@@ -1079,14 +1032,12 @@ func TestEnableEventTimer(t *testing.T) {
 			memoryRepo: MemoryRepo{
 				eventTimeoutTable: map[PK]EventTimeoutDB{
 					PK(1): {
-						EventGroupID: event_group_id.EventGroupID{},
-						Seq:          2,
-						Timeout:      config.Permanent,
+						Seq:     2,
+						Timeout: config.Permanent,
 					},
 					PK(2): {
-						EventGroupID: event_group_id.EventGroupID{},
-						Seq:          5,
-						Timeout:      config.Permanent,
+						Seq:     5,
+						Timeout: config.Permanent,
 					},
 				},
 				eventTimeoutTableNextPK: 3,
@@ -1094,24 +1045,20 @@ func TestEnableEventTimer(t *testing.T) {
 			leSeq: 3,
 			want: map[PK]EventTimeoutDB{
 				PK(1): {
-					EventGroupID: event_group_id.EventGroupID{},
-					Seq:          2,
-					Timeout:      config.Permanent,
+					Seq:     2,
+					Timeout: config.Permanent,
 				},
 				PK(2): {
-					EventGroupID: event_group_id.EventGroupID{},
-					Seq:          5,
-					Timeout:      config.Permanent,
+					Seq:     5,
+					Timeout: config.Permanent,
 				},
 				PK(3): {
-					EventGroupID: event_group_id.EventGroupID{},
-					Seq:          1,
-					Timeout:      mockTime.Now().Add(unreachedTimeout),
+					Seq:     1,
+					Timeout: mockTime.Now().Add(unreachedTimeout),
 				},
 				PK(4): {
-					EventGroupID: event_group_id.EventGroupID{},
-					Seq:          3,
-					Timeout:      config.Permanent,
+					Seq:     3,
+					Timeout: config.Permanent,
 				},
 			},
 		},
@@ -1119,7 +1066,7 @@ func TestEnableEventTimer(t *testing.T) {
 
 	equal := func(want, got EventTimeoutDB) bool {
 		t.Helper()
-		return want.EventGroupID == got.EventGroupID &&
+		return want.QueueID == got.QueueID && want.GroupName == got.GroupName &&
 			want.Seq == got.Seq &&
 			want.Timeout.Equal(got.Timeout)
 	}
@@ -1439,9 +1386,9 @@ func TestCleanUpTimeoutTable(t *testing.T) {
 				PK(1): {Seq: 1, Timeout: overdue},
 				PK(2): {Seq: 2, Timeout: notOverdue},
 				PK(3): {
-					EventGroupID: event_group_id.EventGroupID{QueueID: 1, GroupName: "1"},
-					Seq:          1,
-					Timeout:      overdue,
+					QueueID: 1, GroupName: "1",
+					Seq:     1,
+					Timeout: overdue,
 				},
 			},
 		}

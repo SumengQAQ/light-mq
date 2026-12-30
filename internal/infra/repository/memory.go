@@ -51,6 +51,14 @@ func NewMemoryRepo() *MemoryRepo {
 	}
 }
 
+func sameEventGroup(
+	queueID types.QueueID,
+	groupName types.GroupName,
+	id event_group_id.EventGroupID,
+) bool {
+	return queueID == id.QueueID && groupName == id.GroupName
+}
+
 // WARN 假设有多个协程读取，会出现两个协程都找到同一个符合条件的事件组，然后分别去申请排他锁的情况
 // 此时后申请的必定会被第一个协程阻塞，直到第一个协程处理完毕并释放排他锁
 // 申请到之后检查状态已经变为 Processing，或者是处理过快导致已经变为 Success / Failed / Dead
@@ -99,7 +107,8 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.Queue
 
 		eventDBs := make([]EventDB, 0, eventStateDB.Amount)
 		for _, eventDB := range m.eventTable {
-			if eventDB.EventGroupID == eventStateDB.EventGroupID {
+			if eventDB.QueueID == eventStateDB.QueueID &&
+				eventDB.GroupName == eventStateDB.GroupName {
 				eventDBs = append(eventDBs, eventDB)
 			}
 		}
@@ -120,14 +129,15 @@ func (m *MemoryRepo) AddNewEvent(
 	const Op = "AddNewEvent"
 	// EventID 是唯一键，写入不了的话，肯定等着Pending超时直接进死信
 	for _, eventDB := range m.eventTable {
-		if eventDB.MessageID == event.EventID {
+		if eventDB.EventID == event.EventID {
 			return fault.OpError{
 				Op:    Op,
 				Err:   ErrConflict,
 				Retry: config.RetryForbidden,
 			}
 		}
-		if eventDB.EventGroupID == event.EventGroupID && eventDB.Seq == event.Seq {
+		if sameEventGroup(eventDB.QueueID, eventDB.GroupName, event.EventGroupID) &&
+			eventDB.Seq == event.Seq {
 			if slices.Equal(eventDB.Payload, event.Payload) && eventDB.End == event.End {
 				return fault.OpError{
 					Op:    Op,
@@ -146,7 +156,7 @@ func (m *MemoryRepo) AddNewEvent(
 	var originalState *EventGroupStateDB
 	originalPK := PK(0)
 	for pk, x := range m.eventGroupStateTable {
-		if x.EventGroupID == event.EventGroupID {
+		if sameEventGroup(x.QueueID, x.GroupName, event.EventGroupID) {
 			originalState = new(x)
 			originalPK = pk
 		}
@@ -192,7 +202,7 @@ func (m *MemoryRepo) AddNewEvent(
 			// NOTE 移除大于截止事件 Seq 的全部事件（相同序号已被唯一键挡住）
 			var pks []PK
 			for pk, eventDB := range m.eventTable {
-				if eventDB.EventGroupID == event.EventGroupID &&
+				if sameEventGroup(eventDB.QueueID, eventDB.GroupName, event.EventGroupID) &&
 					eventDB.Seq > event.Seq {
 					pks = append(pks, pk)
 				}
@@ -225,16 +235,14 @@ func (m *MemoryRepo) AddNewEvent(
 	}
 
 	m.eventGroupStateTable[m.eventStateTableNextPK] = EventGroupStateDB{
-		EventGroupID: event_group_id.EventGroupID{
-			QueueID:   event.QueueID,
-			GroupName: event.GroupName,
-		},
-		Amount:   1,
-		State:    state.Pending,
-		Retry:    0,
-		End:      event.End,
-		EndSeq:   endSeq,
-		UpdateAt: timeAbstract.Now(),
+		QueueID:   event.QueueID,
+		GroupName: event.GroupName,
+		Amount:    1,
+		State:     state.Pending,
+		Retry:     0,
+		End:       event.End,
+		EndSeq:    endSeq,
+		UpdateAt:  timeAbstract.Now(),
 	}
 	m.eventStateTableNextPK++
 
@@ -254,7 +262,7 @@ func (m *MemoryRepo) UpdateEventGroupState(
 	// 除了 domain.EventGroup.ApplyResult 外，还可能是从 MarkProcessing/Dead 来的
 	originalPK := PK(0)
 	for pk, x := range m.eventGroupStateTable {
-		if x.EventGroupID == eventGroup.EventGroupID {
+		if sameEventGroup(x.QueueID, x.GroupName, eventGroup.EventGroupID) {
 			originalPK = pk
 		}
 	}
@@ -278,7 +286,7 @@ func (m *MemoryRepo) GetEventGroup(
 	const Op = "GetEventGroup"
 	var eventGroupStateDB *EventGroupStateDB
 	for _, stateDB := range m.eventGroupStateTable {
-		if stateDB.EventGroupID == eventGroupID {
+		if sameEventGroup(stateDB.QueueID, stateDB.GroupName, eventGroupID) {
 			eventGroupStateDB = new(stateDB)
 			break
 		}
@@ -293,7 +301,7 @@ func (m *MemoryRepo) GetEventGroup(
 
 	eventDBs := make([]EventDB, 0, eventGroupStateDB.Amount)
 	for _, eventDB := range m.eventTable {
-		if eventDB.EventGroupID == eventGroupID {
+		if sameEventGroup(eventDB.QueueID, eventDB.GroupName, eventGroupID) {
 			eventDBs = append(eventDBs, eventDB)
 		}
 	}
@@ -310,7 +318,8 @@ func (m *MemoryRepo) GetEventGroupWithoutTerminal(
 	const Op = "GetEventGroupWithoutTerminal"
 	var eventGroupStateDB *EventGroupStateDB
 	for _, stateDB := range m.eventGroupStateTable {
-		if stateDB.EventGroupID == identifier && !stateDB.State.IsTerminal() {
+		if sameEventGroup(stateDB.QueueID, stateDB.GroupName, identifier) &&
+			!stateDB.State.IsTerminal() {
 			eventGroupStateDB = new(stateDB)
 			break
 		}
@@ -325,7 +334,7 @@ func (m *MemoryRepo) GetEventGroupWithoutTerminal(
 
 	eventDBs := make([]EventDB, 0, eventGroupStateDB.Amount)
 	for _, eventDB := range m.eventTable {
-		if eventDB.EventGroupID == identifier {
+		if sameEventGroup(eventDB.QueueID, eventDB.GroupName, identifier) {
 			eventDBs = append(eventDBs, eventDB)
 		}
 	}
@@ -345,7 +354,7 @@ func (m *MemoryRepo) EnableEventTimer(
 
 	alreadyTimer := map[int]PK{}
 	for pk, eventTimeoutDB := range m.eventTimeoutTable {
-		if eventTimeoutDB.EventGroupID == identifier {
+		if sameEventGroup(eventTimeoutDB.QueueID, eventTimeoutDB.GroupName, identifier) {
 			alreadyTimer[eventTimeoutDB.Seq] = pk
 		}
 	}
@@ -355,9 +364,10 @@ func (m *MemoryRepo) EnableEventTimer(
 			continue
 		}
 		m.eventTimeoutTable[m.eventTimeoutTableNextPK] = EventTimeoutDB{
-			EventGroupID: identifier,
-			Seq:          seq,
-			Timeout:      now.Add(unreachedTimeout),
+			QueueID:   identifier.QueueID,
+			GroupName: identifier.GroupName,
+			Seq:       seq,
+			Timeout:   now.Add(unreachedTimeout),
 		}
 		m.eventTimeoutTableNextPK++
 	}
@@ -368,9 +378,10 @@ func (m *MemoryRepo) EnableEventTimer(
 		m.eventTimeoutTable[pk] = tmp
 	} else {
 		m.eventTimeoutTable[m.eventTimeoutTableNextPK] = EventTimeoutDB{
-			EventGroupID: identifier,
-			Seq:          leSeq,
-			Timeout:      config.Permanent,
+			QueueID:   identifier.QueueID,
+			GroupName: identifier.GroupName,
+			Seq:       leSeq,
+			Timeout:   config.Permanent,
 		}
 		m.eventTimeoutTableNextPK++
 	}
@@ -389,7 +400,10 @@ func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(
 	now := timeAbstract.Now()
 	for _, eventTimeoutDB := range m.eventTimeoutTable {
 		if eventTimeoutDB.Timeout != config.Permanent && eventTimeoutDB.Timeout.Before(now) {
-			identifierWithTimeout[eventTimeoutDB.EventGroupID] = struct{}{}
+			identifierWithTimeout[event_group_id.EventGroupID{
+				QueueID:   eventTimeoutDB.QueueID,
+				GroupName: eventTimeoutDB.GroupName,
+			}] = struct{}{}
 		}
 	}
 
@@ -432,7 +446,10 @@ func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 		timedOut := eventGroupStateDB.State == state.Pending && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
 		collected := eventGroupStateDB.End && eventGroupStateDB.Amount == eventGroupStateDB.EndSeq
 		if timedOut && !collected {
-			if eventGroup, err := m.GetEventGroup(ctx, eventGroupStateDB.EventGroupID); err != nil {
+			if eventGroup, err := m.GetEventGroup(ctx, event_group_id.EventGroupID{
+				QueueID:   eventGroupStateDB.QueueID,
+				GroupName: eventGroupStateDB.GroupName,
+			}); err != nil {
 				return nil, err
 			} else {
 				eventGroups = append(eventGroups, eventGroup)
@@ -465,7 +482,10 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 	for _, eventGroupStateDB := range m.eventGroupStateTable {
 		timedOut := eventGroupStateDB.State == state.Processing && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
 		if timedOut {
-			if eventGroup, err := m.GetEventGroup(ctx, eventGroupStateDB.EventGroupID); err != nil {
+			if eventGroup, err := m.GetEventGroup(ctx, event_group_id.EventGroupID{
+				QueueID:   eventGroupStateDB.QueueID,
+				GroupName: eventGroupStateDB.GroupName,
+			}); err != nil {
 				return nil, err
 			} else {
 				eventGroups = append(eventGroups, eventGroup)
@@ -493,7 +513,7 @@ func (m *MemoryRepo) CleanUpTimeoutTable(
 ) error {
 	var pks []PK
 	for pk, eventTimeoutDB := range m.eventTimeoutTable {
-		if eventTimeoutDB.EventGroupID == identifier {
+		if sameEventGroup(eventTimeoutDB.QueueID, eventTimeoutDB.GroupName, identifier) {
 			if eventTimeoutDB.Seq > gtSeq {
 				pks = append(pks, pk)
 			}

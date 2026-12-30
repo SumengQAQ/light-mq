@@ -3,7 +3,6 @@ package repository
 import (
 	"time"
 
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 )
@@ -11,11 +10,12 @@ import (
 // EventDB 保存单条事件内容；组内序号由 (QueueID, GroupName, Seq) 唯一约束保护。
 // State、Retry 和收集进度统一保存在 EventGroupStateDB，不在每条事件上重复维护。
 type EventDB struct {
-	MessageID types.EventID
-	event_group_id.EventGroupID
-	Seq     int
-	End     bool
-	Payload []byte
+	types.EventID   `db:"id"`
+	types.QueueID   `db:"queue_id"`
+	types.GroupName `db:"group_name"`
+	Seq             int    `db:"seq"`
+	End             bool   `db:"end"`
+	Payload         []byte `db:"payload"`
 }
 
 // EventGroupStateDB 保存组级状态、重试次数、收集进度和更新时间，
@@ -29,13 +29,14 @@ type EventDB struct {
 // 无结束标记的 Pending 超时和 Processing 超时使用组级更新时间；
 // 较小序号未到达的超时则使用 EventTimeoutDB 中各位置的截止时间。
 type EventGroupStateDB struct {
-	event_group_id.EventGroupID
-	Amount int
-	state.State
-	Retry    int
-	End      bool
-	EndSeq   int
-	UpdateAt time.Time
+	types.QueueID   `db:"queue_id"`
+	types.GroupName `db:"group_name"`
+	Amount          int `db:"amount"`
+	state.State     `db:"state"`
+	Retry           int       `db:"retry"`
+	End             bool      `db:"end"`
+	EndSeq          int       `db:"end_seq"`
+	UpdateAt        time.Time `db:"update_at"`
 }
 
 // EventTimeoutDB 按事件组和 Seq 记录位置的等待截止时间或已到达标记，
@@ -47,9 +48,10 @@ type EventGroupStateDB struct {
 // 已到达标记保留，防止后续较大序号到达时重新启动这些位置的计时。
 // Permanent 是哨兵值，不是实际到期时间，扫描时必须将其排除。
 type EventTimeoutDB struct {
-	event_group_id.EventGroupID
-	Seq     int
-	Timeout time.Time
+	types.QueueID   `db:"queue_id"`
+	types.GroupName `db:"group_name"`
+	Seq             int       `db:"seq"`
+	Timeout         time.Time `db:"timeout"`
 }
 
 // 缺失序号超时采用两阶段读取：

@@ -29,7 +29,7 @@ func GetRepositoryAndTransactionManager(
 		if err != nil {
 			return nil, nil, err
 		}
-		return repository.NewMySQLRepo(), tx, nil
+		return repository.NewMySQLRepo(tx.DB()), tx, nil
 	default:
 		return nil, nil, fmt.Errorf("invalid env: %v", env)
 	}

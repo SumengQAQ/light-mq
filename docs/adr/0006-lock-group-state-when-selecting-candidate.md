@@ -50,7 +50,7 @@ WHERE queue_id = ? AND group_name = ?;
 -- 单领取协程下不需要 FOR UPDATE；多领取协程时这里改成 FOR UPDATE
 
 UPDATE event_state
-SET state = 'Processing', updated_at = CURRENT_TIMESTAMP
+SET state = 'Processing', update_at = CURRENT_TIMESTAMP
 WHERE queue_id = ? AND group_name = ?;
 
 COMMIT;

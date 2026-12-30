@@ -3,25 +3,30 @@ package repository
 import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 )
 
 func fromEventToEventDB(event event.Event) EventDB {
 	return EventDB{
-		MessageID:    event.EventID,
-		EventGroupID: event.EventGroupID,
-		Seq:          event.Seq,
-		End:          event.End,
-		Payload:      event.Payload,
+		EventID:   event.EventID,
+		QueueID:   event.QueueID,
+		GroupName: event.GroupName,
+		Seq:       event.Seq,
+		End:       event.End,
+		Payload:   event.Payload,
 	}
 }
 
 func fromEventDBToEvent(eventDB EventDB) event.Event {
 	return event.Event{
-		EventID:      eventDB.MessageID,
-		EventGroupID: eventDB.EventGroupID,
-		Seq:          eventDB.Seq,
-		End:          eventDB.End,
-		Payload:      eventDB.Payload,
+		EventID: eventDB.EventID,
+		EventGroupID: event_group_id.EventGroupID{
+			QueueID:   eventDB.QueueID,
+			GroupName: eventDB.GroupName,
+		},
+		Seq:     eventDB.Seq,
+		End:     eventDB.End,
+		Payload: eventDB.Payload,
 	}
 }
 
@@ -32,10 +37,13 @@ func assembleEventGroup(eventDBs []EventDB, eventStateDB EventGroupStateDB) even
 		events[i] = fromEventDBToEvent(eventDB)
 	}
 	return event_group.EventGroup{
-		EventGroupID: eventStateDB.EventGroupID,
-		Events:       events,
-		State:        eventStateDB.State,
-		Retry:        eventStateDB.Retry,
+		EventGroupID: event_group_id.EventGroupID{
+			QueueID:   eventStateDB.QueueID,
+			GroupName: eventStateDB.GroupName,
+		},
+		Events: events,
+		State:  eventStateDB.State,
+		Retry:  eventStateDB.Retry,
 	}
 }
 
@@ -52,11 +60,12 @@ func deconstructEventGroup(eventGroup event_group.EventGroup) ([]EventDB, EventG
 		}
 	}
 	return eventDBs, EventGroupStateDB{
-		EventGroupID: eventGroup.EventGroupID,
-		Amount:       len(eventGroup.Events),
-		State:        eventGroup.State,
-		Retry:        eventGroup.Retry,
-		End:          end,
-		EndSeq:       endSeq,
+		QueueID:   eventGroup.EventGroupID.QueueID,
+		GroupName: eventGroup.EventGroupID.GroupName,
+		Amount:    len(eventGroup.Events),
+		State:     eventGroup.State,
+		Retry:     eventGroup.Retry,
+		End:       end,
+		EndSeq:    endSeq,
 	}
 }
