@@ -7,4 +7,6 @@ const (
 	ErrCodeResourceConflict     = "RESOURCE_CONFLICT"
 	ErrCodeInternal             = "INTERNAL_ERROR"
 	ErrCodeUnsupportedMediaType = "UNSUPPORTED_MEDIA_TYPE"
+	ErrCodeUnauthorized         = "UNAUTHORIZED"
+	ErrCodePayloadTooLarge      = "PAYLOAD_TOO_LARGE"
 )

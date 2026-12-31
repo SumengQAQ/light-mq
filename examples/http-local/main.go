@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/SumengQAQ/light-mq/cmd"
 	"github.com/SumengQAQ/light-mq/examples/internal/localconsumer"
@@ -52,7 +53,7 @@ func main() {
 	sample.WaitListening(*addr)
 
 	// 远程发事件：HTTP POST /events
-	remote := gateway.NewRemoteClient(http.DefaultClient, "http://"+*addr)
+	remote := gateway.NewRemoteClient(http.DefaultClient, "http://"+*addr, time.Duration(cfg.Gateway.RequestTimeout), cfg.Gateway.MaxResponseBytes)
 
 	id := event_group_id.EventGroupID{QueueID: 1, GroupName: "example_http_local"}
 	if _, err := remote.AddEvent(ctx, id, 1, true, []byte("hello")); err != nil {

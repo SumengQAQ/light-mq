@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/SumengQAQ/light-mq/cmd"
 	"github.com/SumengQAQ/light-mq/examples/internal/localconsumer"
@@ -42,7 +43,7 @@ func main() {
 	client := http.DefaultClient
 
 	// 远程客户端：既用来从外部 HTTP 发事件，也用来给远程消费者回写结果。
-	remote := gateway.NewRemoteClient(client, "http://"+*addr)
+	remote := gateway.NewRemoteClient(client, "http://"+*addr, time.Duration(cfg.Gateway.RequestTimeout), cfg.Gateway.MaxResponseBytes)
 
 	// 本地消费者：订阅 mixed_local_consumer_ 开头的组，直接调用应用服务回写结果。
 	localConsumer := localconsumer.NewWithPattern(
@@ -63,7 +64,7 @@ func main() {
 
 	// 本地订阅和远程订阅一起传给 Start。
 	localSubscriptions := gateway.NewLocalSubscriptions([]port.Consumer{localConsumer})
-	remoteSubscriptions := gateway.NewRemoteSubscriptions(client, []string{"http://" + *consumerAddr})
+	remoteSubscriptions := gateway.NewRemoteSubscriptions(client, []string{"http://" + *consumerAddr}, time.Duration(cfg.Gateway.RequestTimeout), cfg.Gateway.MaxResponseBytes)
 	if err := application.Start(ctx, localSubscriptions, remoteSubscriptions); err != nil {
 		panic(err)
 	}

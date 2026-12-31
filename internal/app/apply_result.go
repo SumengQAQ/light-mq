@@ -58,6 +58,11 @@ func (a ApplyResultService) HandleResult(
 				return err
 			}
 			s = eventGroup.State
+			if eventGroup.IsTerminal() {
+				if err := repo.CleanUpTimeoutTable(ctx, eventGroup.EventGroupID, 0); err != nil {
+					return err
+				}
+			}
 			return a.repo.UpdateEventGroupState(ctx, eventGroup, a.timeAbstract)
 		},
 	)

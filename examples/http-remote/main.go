@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/SumengQAQ/light-mq/cmd"
 	"github.com/SumengQAQ/light-mq/examples/internal/remoteconsumer"
@@ -40,7 +41,7 @@ func main() {
 	client := http.DefaultClient
 
 	// 远程客户端：HandleResult POST /results，AddEvent POST /events
-	remote := gateway.NewRemoteClient(client, "http://"+*addr)
+	remote := gateway.NewRemoteClient(client, "http://"+*addr, time.Duration(cfg.Gateway.RequestTimeout), cfg.Gateway.MaxResponseBytes)
 
 	// 模拟远程消费者：起一个 HTTP 服务，提供订阅和接收事件
 	consumer := &remoteconsumer.Consumer{Addr: *consumerAddr, ResultHandler: remote}
@@ -48,7 +49,7 @@ func main() {
 		panic(err)
 	}
 
-	subscriptions := gateway.NewRemoteSubscriptions(client, []string{"http://" + *consumerAddr})
+	subscriptions := gateway.NewRemoteSubscriptions(client, []string{"http://" + *consumerAddr}, time.Duration(cfg.Gateway.RequestTimeout), cfg.Gateway.MaxResponseBytes)
 
 	if err := application.Start(ctx, subscriptions); err != nil {
 		panic(err)

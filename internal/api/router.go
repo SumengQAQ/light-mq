@@ -68,6 +68,15 @@ func (router Router) AddEvent(w http.ResponseWriter, r *http.Request) {
 
 	var req dto.AddEventIn
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			WriteError(
+				w,
+				http.StatusRequestEntityTooLarge,
+				ErrCodePayloadTooLarge,
+				"Request body is too large",
+			)
+			return
+		}
 		WriteError(
 			w,
 			http.StatusBadRequest,
@@ -118,6 +127,15 @@ func (router Router) HandleResult(w http.ResponseWriter, r *http.Request) {
 
 	var req dto.HandleResultIn
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			WriteError(
+				w,
+				http.StatusRequestEntityTooLarge,
+				ErrCodePayloadTooLarge,
+				"Request body is too large",
+			)
+			return
+		}
 		WriteError(
 			w,
 			http.StatusBadRequest,

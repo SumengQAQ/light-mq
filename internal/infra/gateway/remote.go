@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
@@ -22,14 +24,26 @@ import (
 )
 
 type RemoteSubscriptions struct {
-	client *http.Client
-	hosts  []string
+	client           *http.Client
+	hosts            []string
+	RequestTimeout   time.Duration
+	MaxResponseBytes int64
 }
 
 var _ port.ConsumerGateway = RemoteSubscriptions{}
 
-func NewRemoteSubscriptions(client *http.Client, hosts []string) RemoteSubscriptions {
-	return RemoteSubscriptions{client: client, hosts: hosts}
+func NewRemoteSubscriptions(
+	client *http.Client,
+	hosts []string,
+	requestTimeout time.Duration,
+	maxResponseBytes int64,
+) RemoteSubscriptions {
+	return RemoteSubscriptions{
+		client:           client,
+		hosts:            hosts,
+		RequestTimeout:   requestTimeout,
+		MaxResponseBytes: maxResponseBytes,
+	}
 }
 
 type requestResult struct {
@@ -52,8 +66,11 @@ func (r RemoteSubscriptions) GetSubscriptions(
 		go func(host string) {
 			defer wg.Done()
 
+			reqCtx, cancel := context.WithTimeout(ctx, r.RequestTimeout)
+			defer cancel()
+
 			req, err := http.NewRequestWithContext(
-				ctx,
+				reqCtx,
 				http.MethodGet,
 				host,
 				nil,
@@ -98,7 +115,7 @@ func (r RemoteSubscriptions) GetSubscriptions(
 
 			var res dto.SubscriptionDTO
 
-			if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+			if err := json.NewDecoder(io.LimitReader(resp.Body, r.MaxResponseBytes)).Decode(&res); err != nil {
 				resultChan <- requestResult{
 					Err: fmt.Errorf("try to decode but fail: %w", ErrDecode),
 				}
@@ -177,9 +194,12 @@ func (r RemoteSubscriptions) Send(handlerURL string) func(context.Context, []byt
 	return func(ctx context.Context, data []byte) error {
 		const Op = "RemoteGateway.Send"
 
+		reqCtx, cancel := context.WithTimeout(ctx, r.RequestTimeout)
+		defer cancel()
+
 		// 1. 创建 HTTP 请求
 		req, err := http.NewRequestWithContext(
-			ctx,
+			reqCtx,
 			http.MethodPost,
 			handlerURL,
 			bytes.NewReader(data),
@@ -220,14 +240,23 @@ func (r RemoteSubscriptions) Send(handlerURL string) func(context.Context, []byt
 // 也不会 import 这里的包。真要给远程侧使用，需要把 dto.AddEventIn / AddEventOut /
 // HandleResultIn / HandleResultOut 这些定义搬过去（或者拆成两边都能引用的公共包）。
 type RemoteClient struct {
-	client  *http.Client
-	baseURL string
+	client           *http.Client
+	baseURL          string
+	RequestTimeout   time.Duration
+	MaxResponseBytes int64
 }
 
-func NewRemoteClient(client *http.Client, baseURL string) *RemoteClient {
+func NewRemoteClient(
+	client *http.Client,
+	baseURL string,
+	requestTimeout time.Duration,
+	maxResponseBytes int64,
+) *RemoteClient {
 	return &RemoteClient{
-		client:  client,
-		baseURL: strings.TrimRight(baseURL, "/"),
+		client:           client,
+		baseURL:          strings.TrimRight(baseURL, "/"),
+		RequestTimeout:   requestTimeout,
+		MaxResponseBytes: maxResponseBytes,
 	}
 }
 
@@ -294,8 +323,11 @@ func (c *RemoteClient) post(
 		return wrapGatewayError(op, fmt.Errorf("%w: %v", ErrEncode, err))
 	}
 
+	reqCtx, cancel := context.WithTimeout(ctx, c.RequestTimeout)
+	defer cancel()
+
 	req, err := http.NewRequestWithContext(
-		ctx,
+		reqCtx,
 		http.MethodPost,
 		c.baseURL+path,
 		bytes.NewReader(body),
@@ -321,7 +353,7 @@ func (c *RemoteClient) post(
 		return wrapGatewayError(op, fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode))
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, c.MaxResponseBytes)).Decode(out); err != nil {
 		return wrapGatewayError(op, fmt.Errorf("%w: %v", ErrDecode, err))
 	}
 

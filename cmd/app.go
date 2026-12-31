@@ -94,7 +94,21 @@ func (a *App) Run(ctx context.Context, addr string) error {
 	mux.HandleFunc("POST /events", a.Router.AddEvent)
 	mux.HandleFunc("POST /results", a.Router.HandleResult)
 
-	server := &http.Server{Addr: addr, Handler: mux}
+	serverCfg := a.Container.Config.Server
+	handler := api.Protect(
+		mux,
+		serverCfg.APIToken,
+		serverCfg.MaxRequestBodyBytes,
+	)
+
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: time.Duration(serverCfg.ReadHeaderTimeout),
+		ReadTimeout:       time.Duration(serverCfg.ReadTimeout),
+		WriteTimeout:      time.Duration(serverCfg.WriteTimeout),
+		IdleTimeout:       time.Duration(serverCfg.IdleTimeout),
+	}
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("http server failed", "error", err)
@@ -104,7 +118,10 @@ func (a *App) Run(ctx context.Context, addr string) error {
 
 	<-ctx.Done()
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		time.Duration(serverCfg.ShutdownTimeout),
+	)
 	defer cancel()
 	return server.Shutdown(shutdownCtx)
 }

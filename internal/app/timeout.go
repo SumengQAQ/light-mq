@@ -142,7 +142,10 @@ func (t TimeoutService) HandlePendingTimeout(ctx context.Context) (err error) {
 		if err != nil {
 			return err
 		}
-		return repo.UpdateEventGroupState(ctx, eventGroup, t.timeAbstract)
+		if err := repo.UpdateEventGroupState(ctx, eventGroup, t.timeAbstract); err != nil {
+			return err
+		}
+		return repo.CleanUpTimeoutTable(ctx, eventGroup.EventGroupID, 0)
 	}
 
 	isRetryable := func(err error) bool {
@@ -216,6 +219,11 @@ func (t TimeoutService) HandleProcessingTimeout(ctx context.Context) (err error)
 		eventGroup, err = eventGroup.ProcessingTimeout(t.maxRetry)
 		if err != nil {
 			return err
+		}
+		if eventGroup.IsTerminal() {
+			if err := repo.CleanUpTimeoutTable(ctx, eventGroup.EventGroupID, 0); err != nil {
+				return err
+			}
 		}
 		return repo.UpdateEventGroupState(ctx, eventGroup, t.timeAbstract)
 	}

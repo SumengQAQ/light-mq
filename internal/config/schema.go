@@ -22,12 +22,21 @@ type Config struct {
 	Event    EventConfig    `toml:"event"`
 	Timeout  TimeoutConfig  `toml:"timeout"`
 	Logging  LoggingConfig  `toml:"logging"`
+	Gateway  GatewayConfig  `toml:"gateway"`
 }
 
 type ServerConfig struct {
 	MaxRetry int      `toml:"max_retry"`
 	QueueNum int      `toml:"queue_num"`
 	Hosts    []string `toml:"hosts"`
+	// APIToken 非空时，/events 和 /results 要求 Authorization: Bearer <token>。
+	APIToken            string   `toml:"api_token"`
+	MaxRequestBodyBytes int64    `toml:"max_request_body_bytes"`
+	ReadHeaderTimeout   Duration `toml:"read_header_timeout"`
+	ReadTimeout         Duration `toml:"read_timeout"`
+	WriteTimeout        Duration `toml:"write_timeout"`
+	IdleTimeout         Duration `toml:"idle_timeout"`
+	ShutdownTimeout     Duration `toml:"shutdown_timeout"`
 }
 
 type DatabaseConfig struct {
@@ -56,4 +65,9 @@ type TimeoutConfig struct {
 type LoggingConfig struct {
 	Level  string `toml:"level"`
 	Format string `toml:"format"`
+}
+
+type GatewayConfig struct {
+	RequestTimeout   Duration `toml:"request_timeout"`
+	MaxResponseBytes int64    `toml:"max_response_bytes"`
 }
