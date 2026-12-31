@@ -5,7 +5,7 @@
 
 一个按**事件组**投递和消费的轻量消息队列实验项目。
 
-现在有一份能跑起来的 Go 实现：内存仓储 + 应用服务，覆盖事件写入、领取、结果写回、三类超时和订阅初始化；状态机与并发行为用 TLA+ 做了分层建模；MySQL 仓储还是骨架，WAL 和批量落库暂时不做了。
+现在有一份能跑起来的 Go 实现：内存仓储 + MySQL 仓储 + 应用服务，覆盖事件写入、领取、结果写回、三类超时和订阅初始化；状态机与并发行为用 TLA+ 做了分层建模；MySQL 仓储带集成测试；WAL 和批量落库暂时不做了。
 
 ## 项目想解决什么问题
 
@@ -28,7 +28,7 @@ TLA+ 用来在有限模型里检查动作交错，找状态机和并发时序中
 - **把并发问题想在前头**：状态机挡住非法迁移、唯一索引兜底、超时表按序号位置计时、组与组之间单独开事务，这些在代码里都有对应的位置。
 - **文档和代码一起走**：时序图、设计决策、ADR、测试保持同步，过时的描述会被改掉。
 
-还有很多没做完的地方（MySQL 仓储还没写，WAL 和攒批先放着），但遇到的问题和思考的过程是真的。
+还有很多没做完的地方（消费者去重、WAL 和攒批先放着），但遇到的问题和思考的过程是真的。
 
 ## 作为 DDD 参考
 
@@ -41,7 +41,7 @@ TLA+ 用来在有限模型里检查动作交错，找状态机和并发时序中
 - **应用服务层**（`internal/app`）：`SubmitService`（接收事件）、`DistributeService`（扫描分发）、`ApplyResultService`、`TimeoutService`、`InitializeService`，负责用例编排和事务边界
 - **装配层**（`cmd`、`internal/container`）：`cmd.App` 提供 `New / Start / Run / Close`，容器负责基础依赖，`Start` 只接收订阅网关（可以同时传本地和远程订阅）并装配应用服务与路由
 - **接口层**（`internal/api`）：HTTP 路由，只做请求解析、错误映射和转发
-- **基础设施层**（`internal/infra`）：`repository` 的内存实现和 MySQL 骨架、`gateway` 的本地订阅、远程订阅、远程结果回写和远程事件提交、`logging`、`primary_key`
+- **基础设施层**（`internal/infra`）：`repository` 的内存实现和 MySQL 实现（含仓储错误翻译与集成测试）、`gateway` 的本地订阅、远程订阅、远程结果回写和远程事件提交、`logging`、`primary_key`
 
 依赖方向是 `infra → port ← app → domain/module`，`examples → cmd → container` 单向装配，领域层不 import 基础设施。错误也按层归属，见 ADR-0009。
 
@@ -55,8 +55,19 @@ TLA+ 用来在有限模型里检查动作交错，找状态机和并发时序中
 - `InitializeService`：从 `ConsumerGateway` 拉取订阅列表
 - `cmd.App`：装配容器、应用服务，`Start` 从传入的订阅网关收集订阅（本地/远程可混合），启动后台循环与 HTTP 服务
 - `examples/`：`direct-local`、`http-local`、`direct-remote`、`http-remote` 四种发事件 × 消费者组合，外加 `mixed` 同时混用本地/远程发事件与本地/远程消费者
-- `MemoryRepo` + `MemoryTransactionManager`：内存版仓储和事务，测试全部基于它
-- `MySQLRepo`：方法都还是 `panic("implement me")`
+- `MemoryRepo` + `MemoryTransactionManager`：内存版仓储和事务，单元测试基于它
+- `MySQLRepo` + `MySQLTransactionManager`：MySQL 仓储和事务，使用 `event` / `group_state` / `event_timeout` 三张表，建表语句在 `migrations/001_init_table.sql`
+- MySQL 集成测试：`internal/infra/repository/mysql_integration_test.go`，带 `mysql` build tag，默认读取 `internal/config/config.toml` 的 `[database]`（也可用 `LIGHTMQ_TEST_DSN` 覆盖），运行前会清空三张表
+
+### 运行 MySQL 集成测试
+
+先在 MySQL 中执行 `migrations/001_init_table.sql` 建表，再把连接信息填到 `internal/config/config.toml` 的 `[database]`（`parseTime=true` 不能省；该文件不提交）。然后运行：
+
+```bash
+go test -tags=mysql ./internal/infra/repository -run TestMySQLIntegration -v -count=1
+```
+
+也可以用 `LIGHTMQ_TEST_DSN` 环境变量覆盖配置里的 DSN。注意集成测试每个用例前后都会 `TRUNCATE` 三张表，指向测试库运行。
 
 ## 当前设计
 
@@ -88,7 +99,7 @@ stateDiagram-v2
 
 项目不依赖 Go 进程内的全局锁来保证跨协程、跨实例的一致性。事件组的领取和状态更新交给数据库事务和行级排他锁。
 
-当前应用层的接入方式是 `DistributeService.ScanAndDistribute`：为每个队列起一个协程，按 `scanInterval` 调 `Repository.FindClaimableGroup(queueID)`，拿到 `[]EventGroup` 后在事务里依次 `GetEventGroup`、`MarkProcessing`、`GetClaim` 取得发送函数并调用、`UpdateEventGroupState`。
+当前应用层的接入方式是 `DistributeService.ScanAndDistribute`：为每个队列起一个协程，按 `scanInterval` 调 `Repository.FindClaimableGroupID(queueID)`，拿到 `[]EventGroupID` 后在事务里依次 `GetEventGroup`、`MarkProcessing`、`GetClaim` 取得发送函数并调用、`UpdateEventGroupState`。
 
 `MemoryRepo` 只做单协程的候选筛选与组装，不模拟行锁。领取分两阶段：先普通查询筛出候选，再对每个候选组单独开事务处理，组与组互不影响。当前每个队列只有一个领取协程，第二阶段不需要加锁；多领取协程时再按组精确 `FOR UPDATE`。见 [ADR-0006](./docs/adr/0006-lock-group-state-when-selecting-candidate.md)。
 
@@ -138,7 +149,7 @@ stateDiagram-v2
 
 ### WAL 和批量落库
 
-之前设计过“先写 WAL，再批量落库”。现在先不实现了，WAL 和攒批都作为后续的扩展点保留，等真正需要持久化和恢复时再补。当前写入直接落到 `events`、`event_state`、`event_timeout` 三张表。
+之前设计过“先写 WAL，再批量落库”。现在先不实现了，WAL 和攒批都作为后续的扩展点保留，等真正需要持久化和恢复时再补。当前写入直接落到 `event`、`group_state`、`event_timeout` 三张表。
 
 ## 架构
 
@@ -165,7 +176,7 @@ flowchart TB
 
     subgraph infra[基础设施]
         M[MemoryRepo]
-        MY[MySQLRepo 骨架]
+        MY[MySQLRepo]
         MT[MemoryTransactionManager]
         G1[LocalSubscriptions]
         G2[RemoteSubscriptions]
@@ -187,7 +198,6 @@ flowchart TB
     T --> TM
     CG --> G1
     CG --> G2
-    RR --> G4
     R --> M
     R --> MY
     TM --> MT
@@ -240,7 +250,6 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 
 ## 已知限制
 
-- `MySQLRepo` 的所有方法都还是 `panic`，持久化实现尚未开始
 - 远程事件提交、订阅和回写都有示例实现（`examples/`），但远程生产者 / 消费者的正式代码不在本仓库，DTO 需要复制过去或拆成公共包
 - 消费者去重（`consumer_cache`）只有规约，没有 Go 实现
 - WAL、批量落库暂不实现，作为扩展点保留
@@ -253,15 +262,16 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 ├── README.md
 ├── cmd/                        装配入口（App：New / Start / Run / Close）
 ├── docs/
-│   ├── adr/                   架构决策记录 ADR-0001 至 ADR-0014
+│   ├── adr/                   架构决策记录 ADR-0001 至 ADR-0015
 │   ├── 装配.md                 装配时序图
 │   ├── 时序图.md               当前消息处理时序
 │   └── 设计决策与待确认事项.md
 ├── examples/                   四种发事件 × 消费者组合示例 + mixed 混合示例
+├── migrations/                 MySQL 建表语句
 ├── internal/
 │   ├── api/                    HTTP 路由
-│   ├── app/                    应用服务：Initialize / Submit / ApplyResult / Timeout
-│   ├── config/                 配置结构与加载
+│   ├── app/                    应用服务：Initialize / Submit / Distribute / ApplyResult / Timeout
+│   ├── config/                 配置结构与加载（config.toml 不入库）
 │   ├── container/              基础依赖装配
 │   ├── dto/                    HTTP DTO
 │   ├── domain/
@@ -273,7 +283,7 @@ java -cp ~/tla2tools.jar tlc2.TLC -deadlock -simulate num=100000 -config simulat
 │       ├── gateway/            本地 / 远程订阅、结果回写和事件提交
 │       ├── logging/            slog 初始化
 │       ├── primary_key/        主键生成
-│       └── repository/         内存仓储、映射、错误，MySQL 骨架
+│       └── repository/         内存与 MySQL 仓储、映射、错误、MySQL 集成测试
 └── spec/
     ├── Common.tla
     ├── StateMachine.tla          事件组核心状态机

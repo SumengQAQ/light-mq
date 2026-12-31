@@ -4,6 +4,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 )
 
 func fromEventToEventDB(event event.Event) EventDB {
@@ -42,7 +43,7 @@ func assembleEventGroup(eventDBs []EventDB, eventStateDB EventGroupStateDB) even
 			GroupName: eventStateDB.GroupName,
 		},
 		Events: events,
-		State:  eventStateDB.State,
+		State:  state.ParseState(eventStateDB.State),
 		Retry:  eventStateDB.Retry,
 	}
 }
@@ -63,7 +64,7 @@ func deconstructEventGroup(eventGroup event_group.EventGroup) ([]EventDB, EventG
 		QueueID:   eventGroup.EventGroupID.QueueID,
 		GroupName: eventGroup.EventGroupID.GroupName,
 		Amount:    len(eventGroup.Events),
-		State:     eventGroup.State,
+		State:     eventGroup.State.String(),
 		Retry:     eventGroup.Retry,
 		End:       end,
 		EndSeq:    endSeq,

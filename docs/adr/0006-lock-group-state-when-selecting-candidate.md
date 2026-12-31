@@ -2,7 +2,7 @@
 
 ## 状态
 
-实施中。应用服务已经按两阶段编排领取：`FindClaimableGroup` 只筛选候选，再对每个候选组单独开事务处理。当前每个队列只有一个领取协程，第二阶段不需要加锁；多领取协程下的精确加锁和 MySQL 实现尚未完成。
+实施中。应用服务已经按两阶段编排领取：`FindClaimableGroupID` 只筛选候选，再对每个候选组单独开事务处理。当前每个队列只有一个领取协程，第二阶段不需要加锁；多领取协程下的精确加锁和 MySQL 实现尚未完成。
 
 ## 背景
 
@@ -19,7 +19,7 @@
 
 ### 一、第一阶段：只筛选候选
 
-`FindClaimableGroup` 按 `queue_id` 做普通查询，找出满足可领取条件的组，返回 `[]EventGroup`。这一步不加锁，拿到的只是“可能可领取”的候选。没有候选时返回 `ErrUnavailable`（`RetryAllowed`）。
+`FindClaimableGroupID` 按 `queue_id` 做普通查询，找出满足可领取条件的组，返回 `[]EventGroupID`。这一步不加锁，拿到的只是“可能可领取”的候选。没有候选时返回 `ErrUnavailable`（`RetryAllowed`）。
 
 ### 二、第二阶段：每个组单独一个事务
 
@@ -90,7 +90,7 @@ sequenceDiagram
 
 ## 当前实现与待完成事项
 
-- `SubmitService.scan` 按两阶段实现：`FindClaimableGroup` 返回候选，再对每个组 `WithinTransaction`：`GetEventGroup → MarkProcessing → UpdateEventGroupState`，事务里没有显式锁。
+- `DistributeService.scanAndDistribute` 按两阶段实现：`FindClaimableGroupID` 返回候选 ID，再对每个组 `WithinTransaction`：`GetEventGroup → MarkProcessing → UpdateEventGroupState`，事务里没有显式锁。
 - 组处理失败且错误可重试（`RetryAllowed`）时记日志继续下一个组；其余错误让循环返回。
 - 内存仓储不做锁模拟，也不模拟等待。
 - 多领取协程的精确加锁、MySQL 事务实现和并发验证待实现。

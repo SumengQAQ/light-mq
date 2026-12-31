@@ -5,15 +5,5 @@ import (
 )
 
 var (
-	ErrInvalidSequence = errors.New(
-		"event sequence must be greater than zero",
-	)
-
-	ErrEventSequenceAlreadyExists = errors.New(
-		"event sequence already exists",
-	)
-
-	ErrEventSeqExceedsEnd = errors.New(
-		"event sequence exceeds end sequence",
-	)
+	ErrInvalidSequence = errors.New("event sequence must be greater than zero")
 )

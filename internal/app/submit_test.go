@@ -78,8 +78,8 @@ func TestSubmitServiceAddEvent(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err := svc.AddEvent(ctx, id, 1, false, []byte("x"))
-		if !errors.Is(err, repository.ErrAlreadyExists) {
-			t.Fatalf("期望 ErrAlreadyExists，实际 %v", err)
+		if !errors.Is(err, repository.ErrConflict) {
+			t.Fatalf("期望 ErrConflict，实际 %v", err)
 		}
 	})
 

@@ -12,14 +12,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/dto"
-	"github.com/SumengQAQ/light-mq/internal/fault"
 )
 
 type RemoteSubscriptions struct {
@@ -124,11 +122,7 @@ func (r RemoteSubscriptions) GetSubscriptions(
 	}
 
 	if len(errs) > 0 {
-		return nil, fault.OpError{
-			Op:    Op,
-			Err:   errors.Join(errs...),
-			Retry: config.RetryForbidden,
-		}
+		return nil, wrapGatewayError(Op, errors.Join(errs...))
 	}
 
 	res := make([]subscription.HandlerSubscription, 0, len(subscriptions))
@@ -170,11 +164,7 @@ func (r RemoteSubscriptions) GetSubscriptions(
 	}
 
 	if err := errors.Join(errs...); err != nil {
-		return nil, fault.OpError{
-			Op:    Op,
-			Err:   errors.Join(errs...),
-			Retry: config.RetryForbidden,
-		}
+		return nil, wrapGatewayError(Op, err)
 	}
 
 	return res, nil
@@ -192,11 +182,7 @@ func (r RemoteSubscriptions) Send(handlerURL string) func(context.Context, []byt
 			bytes.NewReader(data),
 		)
 		if err != nil {
-			return fault.OpError{
-				Op:    Op,
-				Err:   ErrRequestBuild,
-				Retry: config.RetryForbidden,
-			}
+			return wrapGatewayError(Op, fmt.Errorf("%w: %v", ErrRequestBuild, err))
 		}
 
 		// 3. 设置请求头
@@ -206,27 +192,18 @@ func (r RemoteSubscriptions) Send(handlerURL string) func(context.Context, []byt
 		resp, err := r.client.Do(req)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
-				return fault.OpError{
-					Op:    Op,
-					Err:   ErrTimeout,
-					Retry: config.RetryAllowed,
-				}
+				return wrapGatewayError(Op, fmt.Errorf("%w: %v", ErrTimeout, err))
 			}
-			return fault.OpError{
-				Op:    Op,
-				Err:   ErrRequest,
-				Retry: config.RetryAllowed,
+			if errors.Is(err, context.Canceled) {
+				return wrapGatewayError(Op, err)
 			}
+			return wrapGatewayError(Op, fmt.Errorf("%w: %v", ErrRequest, err))
 		}
 		defer resp.Body.Close()
 
 		// 5. 检查 HTTP 状态码
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fault.OpError{
-				Op:    Op,
-				Err:   fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode),
-				Retry: config.RetryForbidden,
-			}
+			return wrapGatewayError(Op, fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode))
 		}
 
 		return nil
@@ -311,11 +288,7 @@ func (c *RemoteClient) post(
 ) error {
 	body, err := json.Marshal(in)
 	if err != nil {
-		return fault.OpError{
-			Op:    op,
-			Err:   fmt.Errorf("%w: %v", ErrEncode, err),
-			Retry: config.RetryForbidden,
-		}
+		return wrapGatewayError(op, fmt.Errorf("%w: %v", ErrEncode, err))
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -325,45 +298,28 @@ func (c *RemoteClient) post(
 		bytes.NewReader(body),
 	)
 	if err != nil {
-		return fault.OpError{
-			Op:    op,
-			Err:   ErrRequestBuild,
-			Retry: config.RetryForbidden,
-		}
+		return wrapGatewayError(op, fmt.Errorf("%w: %v", ErrRequestBuild, err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return fault.OpError{
-				Op:    op,
-				Err:   ErrTimeout,
-				Retry: config.RetryAllowed,
-			}
+			return wrapGatewayError(op, fmt.Errorf("%w: %v", ErrTimeout, err))
 		}
-		return fault.OpError{
-			Op:    op,
-			Err:   ErrRequest,
-			Retry: config.RetryAllowed,
+		if errors.Is(err, context.Canceled) {
+			return wrapGatewayError(op, err)
 		}
+		return wrapGatewayError(op, fmt.Errorf("%w: %v", ErrRequest, err))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fault.OpError{
-			Op:    op,
-			Err:   fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode),
-			Retry: config.RetryForbidden,
-		}
+		return wrapGatewayError(op, fmt.Errorf("%w: status code %d", ErrBadStatus, resp.StatusCode))
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fault.OpError{
-			Op:    op,
-			Err:   ErrDecode,
-			Retry: config.RetryForbidden,
-		}
+		return wrapGatewayError(op, fmt.Errorf("%w: %v", ErrDecode, err))
 	}
 
 	return nil

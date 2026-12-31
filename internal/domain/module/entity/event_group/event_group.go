@@ -49,6 +49,24 @@ func (e EventGroup) IsTerminal() bool {
 	return e.State.IsTerminal()
 }
 
+func (e EventGroup) IsEnd() bool {
+	for _, elem := range e.Events {
+		if elem.End {
+			return true
+		}
+	}
+	return false
+}
+
+func (e EventGroup) GetEndSeq() int {
+	for _, elem := range e.Events {
+		if elem.End {
+			return elem.Seq
+		}
+	}
+	return 0
+}
+
 func (e EventGroup) transferTo(state state.State) (EventGroup, error) {
 	// FACT 组已集齐，毕竟这个函数首次调用是在Pending -> Processing的地方，所以不去做组完整性的校验
 	if err := e.State.CanTransferTo(state); err != nil {

@@ -38,11 +38,11 @@ func (m *MockTime) Sleep(d time.Duration) {
 	m.now = m.now.Add(d)
 }
 
-func TestFindClaimableGroup(t *testing.T) {
+func TestFindClaimableGroupID(t *testing.T) {
 	tests := []struct {
 		name       string
 		memoryRepo MemoryRepo
-		want       []event_group.EventGroup
+		want       []event_group_id.EventGroupID
 		err        error
 	}{
 		{
@@ -135,7 +135,7 @@ func TestFindClaimableGroup(t *testing.T) {
 						QueueID:   1,
 						GroupName: "group1",
 						Amount:    3,
-						State:     state.Pending,
+						State:     state.Pending.String(),
 						Retry:     0,
 						End:       true,
 						EndSeq:    3,
@@ -144,43 +144,10 @@ func TestFindClaimableGroup(t *testing.T) {
 				eventTableNextPK:      4,
 				eventStateTableNextPK: 2,
 			},
-			want: []event_group.EventGroup{
+			want: []event_group_id.EventGroupID{
 				{
-					EventGroupID: event_group_id.EventGroupID{
-						QueueID:   1,
-						GroupName: "group1",
-					},
-					Events: []event.Event{
-						{
-							EventID: "1",
-							EventGroupID: event_group_id.EventGroupID{
-								QueueID:   1,
-								GroupName: "group1",
-							},
-							Seq: 1,
-							End: false,
-						},
-						{
-							EventID: "2",
-							EventGroupID: event_group_id.EventGroupID{
-								QueueID:   1,
-								GroupName: "group1",
-							},
-							Seq: 2,
-							End: false,
-						},
-						{
-							EventID: "3",
-							EventGroupID: event_group_id.EventGroupID{
-								QueueID:   1,
-								GroupName: "group1",
-							},
-							Seq: 3,
-							End: true,
-						},
-					},
-					State: state.Pending,
-					Retry: 0,
+					QueueID:   1,
+					GroupName: "group1",
 				},
 			},
 			err: nil,
@@ -216,7 +183,7 @@ func TestFindClaimableGroup(t *testing.T) {
 						QueueID:   1,
 						GroupName: "group1",
 						Amount:    3,
-						State:     state.Processing,
+						State:     state.Processing.String(),
 						Retry:     0,
 						End:       true,
 						EndSeq:    3,
@@ -259,7 +226,7 @@ func TestFindClaimableGroup(t *testing.T) {
 						QueueID:   1,
 						GroupName: "group1",
 						Amount:    3,
-						State:     state.Success,
+						State:     state.Success.String(),
 						Retry:     0,
 						End:       true,
 						EndSeq:    3,
@@ -302,7 +269,7 @@ func TestFindClaimableGroup(t *testing.T) {
 						QueueID:   1,
 						GroupName: "group1",
 						Amount:    3,
-						State:     state.Dead,
+						State:     state.Dead.String(),
 						Retry:     0,
 						End:       true,
 						EndSeq:    3,
@@ -321,7 +288,7 @@ func TestFindClaimableGroup(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			got, err := tt.memoryRepo.FindClaimableGroup(ctx, 1)
+			got, err := tt.memoryRepo.FindClaimableGroupID(ctx, 1)
 
 			if !errors.Is(err, tt.err) {
 				t.Fatalf("期望 %v, 实际 %v", tt.err, err)
@@ -330,7 +297,7 @@ func TestFindClaimableGroup(t *testing.T) {
 				return
 			}
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("FindClaimableGroup() got = %v, want %v", got, tt.want)
+				t.Fatalf("FindClaimableGroupID() got = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -367,7 +334,7 @@ func TestAddNewEvent(t *testing.T) {
 			},
 			eventTableNextPK: 2,
 		}
-		wantErr := ErrAlreadyExists
+		wantErr := ErrConflict
 		err := memoryRepo.AddNewEvent(context.Background(), event.Event{EventID: "2", Seq: 1}, mockTime)
 		if !errors.Is(err, wantErr) {
 			t.Fatalf("期望 %v, 实际 %v", wantErr, err)
@@ -400,7 +367,7 @@ func TestAddNewEvent(t *testing.T) {
 			eventGroupStateTable: map[PK]EventGroupStateDB{
 				PK(1): {
 					Amount: 1,
-					State:  state.Pending,
+					State:  state.Pending.String(),
 					Retry:  0,
 					End:    false,
 					EndSeq: 0,
@@ -419,7 +386,7 @@ func TestAddNewEvent(t *testing.T) {
 
 		wantEventGroupState := EventGroupStateDB{
 			Amount:   2,
-			State:    state.Pending,
+			State:    state.Pending.String(),
 			Retry:    0,
 			End:      false,
 			EndSeq:   0,
@@ -447,7 +414,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
 						Amount: 1,
-						State:  state.Pending,
+						State:  state.Pending.String(),
 						Retry:  0,
 						End:    false,
 						EndSeq: 0,
@@ -460,7 +427,7 @@ func TestAddNewEvent(t *testing.T) {
 			event:     event.Event{EventID: "2", Seq: 2, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount:   2,
-				State:    state.Pending,
+				State:    state.Pending.String(),
 				Retry:    0,
 				End:      true,
 				EndSeq:   2,
@@ -478,7 +445,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
 						Amount: 3,
-						State:  state.Pending,
+						State:  state.Pending.String(),
 						Retry:  0,
 						End:    false,
 						EndSeq: 0,
@@ -491,7 +458,7 @@ func TestAddNewEvent(t *testing.T) {
 			event:     event.Event{EventID: "4", Seq: 2, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount:   2,
-				State:    state.Pending,
+				State:    state.Pending.String(),
 				Retry:    0,
 				End:      true,
 				EndSeq:   2,
@@ -534,7 +501,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
 						Amount: 2,
-						State:  state.Pending,
+						State:  state.Pending.String(),
 						Retry:  0,
 						End:    true,
 						EndSeq: 3,
@@ -547,7 +514,7 @@ func TestAddNewEvent(t *testing.T) {
 			event:     event.Event{EventID: "3", Seq: 2, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount: 2,
-				State:  state.Pending,
+				State:  state.Pending.String(),
 				Retry:  0,
 				End:    true,
 				EndSeq: 3,
@@ -563,7 +530,7 @@ func TestAddNewEvent(t *testing.T) {
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
 						Amount: 2,
-						State:  state.Pending,
+						State:  state.Pending.String(),
 						Retry:  0,
 						End:    true,
 						EndSeq: 3,
@@ -576,7 +543,7 @@ func TestAddNewEvent(t *testing.T) {
 			event:     event.Event{EventID: "3", Seq: 4, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount: 2,
-				State:  state.Pending,
+				State:  state.Pending.String(),
 				Retry:  0,
 				End:    true,
 				EndSeq: 3,
@@ -607,7 +574,7 @@ func TestAddNewEvent(t *testing.T) {
 		wantErr := event_group.ErrEventSeqExceedsEnd
 		eventGroupStateDB := EventGroupStateDB{
 			Amount: 2,
-			State:  state.Pending,
+			State:  state.Pending.String(),
 			Retry:  0,
 			End:    true,
 			EndSeq: 3,
@@ -649,7 +616,7 @@ func TestAddNewEvent(t *testing.T) {
 			eventGroupStateTable: map[PK]EventGroupStateDB{
 				PK(1): {
 					Amount: 2,
-					State:  state.Pending,
+					State:  state.Pending.String(),
 					Retry:  0,
 					End:    true,
 					EndSeq: 3,
@@ -672,7 +639,7 @@ func TestAddNewEvent(t *testing.T) {
 
 		wantEventGroupState := EventGroupStateDB{
 			Amount:   3,
-			State:    state.Pending,
+			State:    state.Pending.String(),
 			Retry:    0,
 			End:      true,
 			EndSeq:   3,
@@ -704,7 +671,7 @@ func TestAddNewEvent(t *testing.T) {
 			event:     event.Event{EventID: "1", Seq: 1, End: false},
 			wantEventGroupState: EventGroupStateDB{
 				Amount:   1,
-				State:    state.Pending,
+				State:    state.Pending.String(),
 				Retry:    0,
 				End:      false,
 				EndSeq:   0,
@@ -723,7 +690,7 @@ func TestAddNewEvent(t *testing.T) {
 			event:     event.Event{EventID: "1", Seq: 1, End: true},
 			wantEventGroupState: EventGroupStateDB{
 				Amount:   1,
-				State:    state.Pending,
+				State:    state.Pending.String(),
 				Retry:    0,
 				End:      true,
 				EndSeq:   1,
@@ -792,7 +759,7 @@ func TestUpdateEventGroupState(t *testing.T) {
 					eventGroupStateTable: map[PK]EventGroupStateDB{
 						PK(1): {
 							Amount: 1,
-							State:  state1,
+							State:  state1.String(),
 							Retry:  0,
 							End:    true,
 							EndSeq: 1,
@@ -811,7 +778,7 @@ func TestUpdateEventGroupState(t *testing.T) {
 
 				wantEventGroupState := EventGroupStateDB{
 					Amount:   1,
-					State:    state2,
+					State:    state2.String(),
 					Retry:    0,
 					End:      true,
 					EndSeq:   1,
@@ -877,7 +844,7 @@ func TestGetEventGroup(t *testing.T) {
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
 						Amount: 2,
-						State:  state.Pending,
+						State:  state.Pending.String(),
 						Retry:  0,
 						End:    true,
 						EndSeq: 2,
@@ -908,7 +875,7 @@ func TestGetEventGroup(t *testing.T) {
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
 						Amount: 1,
-						State:  state.Pending,
+						State:  state.Pending.String(),
 						Retry:  0,
 						End:    false,
 						EndSeq: 0,
@@ -938,7 +905,7 @@ func TestGetEventGroup(t *testing.T) {
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
 						Amount: 1,
-						State:  state.Pending,
+						State:  state.Pending.String(),
 						Retry:  0,
 						End:    true,
 						EndSeq: 2,
@@ -968,7 +935,7 @@ func TestGetEventGroup(t *testing.T) {
 				eventGroupStateTable: map[PK]EventGroupStateDB{
 					PK(1): {
 						Amount: 1,
-						State:  state.Dead,
+						State:  state.Dead.String(),
 						Retry:  0,
 						End:    false,
 						EndSeq: 0,
@@ -1171,7 +1138,7 @@ func TestGetEventGroupsWhichUnreachedTimeout(t *testing.T) {
 				PK(1): {Seq: 2},
 			},
 			eventGroupStateTable: map[PK]EventGroupStateDB{
-				PK(1): {Amount: 1},
+				PK(1): {Amount: 1, State: state.Pending.String()},
 			},
 			eventTimeoutTable: map[PK]EventTimeoutDB{
 				PK(1): {Seq: 1, Timeout: visible},
@@ -1222,7 +1189,7 @@ func TestGetEventGroupsWhichPendingTimeout(t *testing.T) {
 					PK(3): {Seq: 3, End: true},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
-					PK(1): {State: state.Pending, Amount: 3, End: true, EndSeq: 3, UpdateAt: overdue},
+					PK(1): {State: state.Pending.String(), Amount: 3, End: true, EndSeq: 3, UpdateAt: overdue},
 				},
 			},
 		},
@@ -1234,7 +1201,7 @@ func TestGetEventGroupsWhichPendingTimeout(t *testing.T) {
 					PK(2): {Seq: 2},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
-					PK(1): {State: state.Pending, Amount: 2, UpdateAt: notOverdue},
+					PK(1): {State: state.Pending.String(), Amount: 2, UpdateAt: notOverdue},
 				},
 			},
 		},
@@ -1246,7 +1213,7 @@ func TestGetEventGroupsWhichPendingTimeout(t *testing.T) {
 					PK(2): {Seq: 2},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
-					PK(1): {State: state.Processing, Amount: 2, UpdateAt: overdue},
+					PK(1): {State: state.Processing.String(), Amount: 2, UpdateAt: overdue},
 				},
 			},
 		},
@@ -1279,7 +1246,7 @@ func TestGetEventGroupsWhichPendingTimeout(t *testing.T) {
 					PK(3): {Seq: 3, End: true},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
-					PK(1): {State: state.Pending, Amount: 2, End: true, EndSeq: 3, UpdateAt: overdue},
+					PK(1): {State: state.Pending.String(), Amount: 2, End: true, EndSeq: 3, UpdateAt: overdue},
 				},
 			},
 		},
@@ -1290,7 +1257,7 @@ func TestGetEventGroupsWhichPendingTimeout(t *testing.T) {
 					PK(1): {Seq: 1},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
-					PK(1): {State: state.Pending, Amount: 1, UpdateAt: overdue},
+					PK(1): {State: state.Pending.String(), Amount: 1, UpdateAt: overdue},
 				},
 			},
 		},
@@ -1340,7 +1307,7 @@ func TestGetEventGroupsWhichProcessingTimeout(t *testing.T) {
 					PK(2): {Seq: 2, End: true},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
-					PK(1): {State: state.Pending, Amount: 2, End: true, EndSeq: 2, UpdateAt: overdue},
+					PK(1): {State: state.Pending.String(), Amount: 2, End: true, EndSeq: 2, UpdateAt: overdue},
 				},
 			},
 		},
@@ -1352,7 +1319,7 @@ func TestGetEventGroupsWhichProcessingTimeout(t *testing.T) {
 					PK(2): {Seq: 2, End: true},
 				},
 				eventGroupStateTable: map[PK]EventGroupStateDB{
-					PK(1): {State: state.Processing, Amount: 2, End: true, EndSeq: 2, UpdateAt: notOverdue},
+					PK(1): {State: state.Processing.String(), Amount: 2, End: true, EndSeq: 2, UpdateAt: notOverdue},
 				},
 			},
 		},

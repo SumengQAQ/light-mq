@@ -32,7 +32,7 @@ type OpError struct {
 }
 ```
 
-- `Op`：产生错误的方法名，例如 `AddNewEvent`、`FindClaimableGroup`
+- `Op`：产生错误的方法名，例如 `AddNewEvent`、`FindClaimableGroupID`
 - `Err`：哨兵错误，调用方用 `errors.Is` 判断具体错误
 - `Retry`：重试能力
 
@@ -61,7 +61,7 @@ const (
 ### 哨兵错误按层归属
 
 - 领域层：`event/errors.go`、`event_group/errors.go`、`state/errors.go`
-- 基础设施层：`internal/infra/errors.go` 的 `ErrNotFound`、`ErrAlreadyExists`、`ErrInvalidState`、`ErrConflict`、`ErrTimeout`、`ErrUnavailable`、`ErrBadResponse`。`repository` 和 `gateway` 用别名复用这些错误值，`gateway` 另有自己特有的 `ErrRequestBuild`、`ErrEncode`、`ErrDecode`
+- 基础设施层：`internal/infra/errors.go` 的 `ErrNotFound`、`ErrInvalidState`、`ErrConflict`、`ErrTimeout`、`ErrUnavailable`、`ErrBadResponse`。`repository` 和 `gateway` 用别名复用这些错误值，`gateway` 另有自己特有的 `ErrRequestBuild`、`ErrEncode`、`ErrDecode`
 
 `OpError.Err` 指向其中一个。原来应用服务层的 `EventServiceError` 和 `CanDistinguishRetryable` 已删除，`app` 不再定义自己的错误类型。
 
@@ -70,10 +70,9 @@ const (
 仓储层：
 
 ```
-FindClaimableGroup 无候选              ErrUnavailable     RetryAllowed
+FindClaimableGroupID 无候选              ErrUnavailable     RetryAllowed
 AddNewEvent EventID 重复               ErrConflict        RetryForbidden
-AddNewEvent 同 seq 且内容一致          ErrAlreadyExists   RetryForbidden
-AddNewEvent 同 seq 但内容不同          ErrConflict        RetryForbidden
+AddNewEvent 同 seq（无论内容是否一致） ErrConflict        RetryForbidden
 AddNewEvent 已截止后又来 end           ErrDuplicateEndEvent  RetryForbidden
 AddNewEvent seq 超过结束序号           ErrEventSeqExceedsEnd RetryForbidden
 UpdateEventGroupState / GetEventGroup 找不到组  ErrNotFound   RetryForbidden

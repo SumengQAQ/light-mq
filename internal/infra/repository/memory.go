@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"slices"
 	"sort"
 	"time"
 
@@ -69,29 +68,31 @@ func sameEventGroup(
 // 但是多个协程的话就会遇到上面的问题，所以必须检索的同时加排他锁
 // 对于内存资源库的实现不变，变的只是应用服务层
 
-func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.QueueID) ([]event_group.EventGroup, error) {
-	const Op = "FindClaimableGroup"
-	var pks []PK
+func (m *MemoryRepo) FindClaimableGroupID(
+	ctx context.Context,
+	queueID types.QueueID,
+) ([]event_group_id.EventGroupID, error) {
+	const Op = "FindClaimableGroupID"
+	var eventGroupIDs []event_group_id.EventGroupID
 
-	for k, v := range m.eventGroupStateTable {
+	for _, v := range m.eventGroupStateTable {
 		if v.QueueID != queueID {
 			continue
 		}
 		// 找到第一个状态为 Pending / Failed，拥有截止消息且 Amount == EndSeq 的消息组。
-		if (v.State == state.Pending || v.State == state.Failed) && v.End && v.Amount == v.EndSeq {
+		if (v.State == state.Pending.String() || v.State == state.Failed.String()) && v.End && v.Amount == v.EndSeq {
 			// WARN 此处并非真实情况，如果是真实情况的话，在上述的多协程下可能需要等锁，不可能直接就申请成功了，此处仅为单协程基础逻辑
 			// m.eventStateTableLocked[k] = struct{}{}
-			pks = append(pks, k)
+			eventGroupIDs = append(eventGroupIDs, event_group_id.EventGroupID{
+				GroupName: v.GroupName,
+				QueueID:   v.QueueID,
+			})
 			break
 		}
 	}
 
-	// defer delete(m.eventStateTableLocked, pk)
-
-	// 之前就把 NoEventGroupAvailableError 写了，但是没用上，现在用上了
-	// 虽然没找到事件并不算异常情况，但是还是要和正常找到区分开才行
-	if len(pks) == 0 {
-		// 虽然暂时没有可以被读取的事件组不是异常情况，但是要让上面知道才行，否则一看返回nil还以为可以继续执行呢
+	if len(eventGroupIDs) == 0 {
+		// 虽然暂时没有可以被读取的事件组不是异常情况，但是要让上面知道才行
 		return nil, fault.OpError{
 			Op:    Op,
 			Err:   ErrUnavailable,
@@ -99,23 +100,7 @@ func (m *MemoryRepo) FindClaimableGroup(ctx context.Context, queueID types.Queue
 		}
 	}
 
-	eventGroups := make([]event_group.EventGroup, 0, len(pks))
-
-	for _, pk := range pks {
-		eventStateDB := m.eventGroupStateTable[pk]
-
-		eventDBs := make([]EventDB, 0, eventStateDB.Amount)
-		for _, eventDB := range m.eventTable {
-			if eventDB.QueueID == eventStateDB.QueueID &&
-				eventDB.GroupName == eventStateDB.GroupName {
-				eventDBs = append(eventDBs, eventDB)
-			}
-		}
-		sort.Slice(eventDBs, func(i, j int) bool { return eventDBs[i].Seq < eventDBs[j].Seq })
-		eventGroups = append(eventGroups, assembleEventGroup(eventDBs, eventStateDB))
-	}
-
-	return eventGroups, nil
+	return eventGroupIDs, nil
 }
 
 // WARN 内存版本的很难表示锁，干脆先不写锁了，反正又不能起到等待的效果……
@@ -137,13 +122,6 @@ func (m *MemoryRepo) AddNewEvent(
 		}
 		if sameEventGroup(eventDB.QueueID, eventDB.GroupName, event.EventGroupID) &&
 			eventDB.Seq == event.Seq {
-			if slices.Equal(eventDB.Payload, event.Payload) && eventDB.End == event.End {
-				return fault.OpError{
-					Op:    Op,
-					Err:   ErrAlreadyExists,
-					Retry: config.RetryForbidden,
-				}
-			}
 			return fault.OpError{
 				Op:    Op,
 				Err:   ErrConflict,
@@ -163,10 +141,6 @@ func (m *MemoryRepo) AddNewEvent(
 
 	if originalState != nil {
 		if originalState.End == true {
-			// DuplicateEndEventError 与 EventSeqOverflowError 的范围有重合的地方
-			// 但是认为 DuplicateEndEventError 更强
-			// 考虑过使用 error.Join，但是这样的话函数可能会返回单个异常（UniqueKeyConflictError）也可能会返回多个异常，会增加调用的难度
-
 			if event.End == true {
 				return fault.OpError{
 					Op:    Op,
@@ -237,7 +211,7 @@ func (m *MemoryRepo) AddNewEvent(
 		QueueID:   event.QueueID,
 		GroupName: event.GroupName,
 		Amount:    1,
-		State:     state.Pending,
+		State:     state.Pending.String(),
 		Retry:     0,
 		End:       event.End,
 		EndSeq:    endSeq,
@@ -318,7 +292,7 @@ func (m *MemoryRepo) GetEventGroupWithoutTerminal(
 	var eventGroupStateDB *EventGroupStateDB
 	for _, stateDB := range m.eventGroupStateTable {
 		if sameEventGroup(stateDB.QueueID, stateDB.GroupName, identifier) &&
-			!stateDB.State.IsTerminal() {
+			!state.ParseState(stateDB.State).IsTerminal() {
 			eventGroupStateDB = new(stateDB)
 			break
 		}
@@ -408,7 +382,7 @@ func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(
 
 	eventGroups := make([]event_group.EventGroup, 0, len(identifierWithTimeout))
 	for eachIdentifier := range identifierWithTimeout {
-		// WARN 内存实现经过简化了，实际这里占排他锁的时候，where条件必须写未集齐的事件组！不然可能会等 FindClaimableGroup 的排他锁
+		// WARN 内存实现经过简化了，实际这里占排他锁的时候，where条件必须写未集齐的事件组！不然可能会等 FindClaimableGroupID 的排他锁
 		// GetEventGroup 内，已经拿到了 EventGroupStateDB 的排他锁
 		// 那我直接在where里面就把条件匹配做完了，就能省掉 TimeoutBecauseUnreachedEvent 检查了，直接走 MarkDead 即可
 
@@ -442,7 +416,7 @@ func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 	now := timeAbstract.Now()
 
 	for _, eventGroupStateDB := range m.eventGroupStateTable {
-		timedOut := eventGroupStateDB.State == state.Pending && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
+		timedOut := eventGroupStateDB.State == state.Pending.String() && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
 		collected := eventGroupStateDB.End && eventGroupStateDB.Amount == eventGroupStateDB.EndSeq
 		if timedOut && !collected {
 			if eventGroup, err := m.GetEventGroup(ctx, event_group_id.EventGroupID{
@@ -479,7 +453,7 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 	now := timeAbstract.Now()
 
 	for _, eventGroupStateDB := range m.eventGroupStateTable {
-		timedOut := eventGroupStateDB.State == state.Processing && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
+		timedOut := eventGroupStateDB.State == state.Processing.String() && now.Sub(eventGroupStateDB.UpdateAt) >= timeout
 		if timedOut {
 			if eventGroup, err := m.GetEventGroup(ctx, event_group_id.EventGroupID{
 				QueueID:   eventGroupStateDB.QueueID,

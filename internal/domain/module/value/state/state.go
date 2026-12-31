@@ -57,3 +57,20 @@ func (s State) CanTransferTo(to State) error {
 		Retry: config.RetryForbidden,
 	}
 }
+
+func ParseState(str string) State {
+	switch str {
+	case "Pending":
+		return Pending
+	case "Processing":
+		return Processing
+	case "Success":
+		return Success
+	case "Failed":
+		return Failed
+	case "Dead":
+		return Dead
+	default:
+		panic("invalid state: " + str)
+	}
+}

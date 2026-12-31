@@ -95,7 +95,6 @@ func (router Router) AddEvent(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, infra.ErrNotFound):
 			WriteError(w, http.StatusNotFound, ErrCodeEventGroupNotFound, err.Error())
 		case errors.Is(err, infra.ErrConflict),
-			errors.Is(err, infra.ErrAlreadyExists),
 			errors.Is(err, event_group.ErrDuplicateEndEvent),
 			errors.Is(err, event_group.ErrEventSeqExceedsEnd):
 			WriteError(w, http.StatusConflict, ErrCodeResourceConflict, err.Error())

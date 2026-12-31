@@ -11,6 +11,7 @@ import (
 
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
@@ -93,8 +94,8 @@ func (d DistributeService) scanAndDistribute(ctx context.Context, queueID types.
 		}
 	}()
 
-	singleTransaction := func(ctx context.Context, repo port.Repository, eventGroup event_group.EventGroup) error {
-		eventGroup, err := repo.GetEventGroup(ctx, eventGroup.EventGroupID)
+	singleTransaction := func(ctx context.Context, repo port.Repository, eventGroupID event_group_id.EventGroupID) error {
+		eventGroup, err := repo.GetEventGroup(ctx, eventGroupID)
 		if err != nil {
 			return err
 		}
@@ -119,7 +120,7 @@ func (d DistributeService) scanAndDistribute(ctx context.Context, queueID types.
 			return nil
 
 		case <-ticker.C:
-			eventGroups, err := d.repo.FindClaimableGroup(
+			eventGroupIDs, err := d.repo.FindClaimableGroupID(
 				ctx,
 				queueID,
 			)
@@ -139,12 +140,12 @@ func (d DistributeService) scanAndDistribute(ctx context.Context, queueID types.
 				return err
 			}
 
-			for _, eventGroup := range eventGroups {
+			for _, eventGroupID := range eventGroupIDs {
 				err := d.txManager.WithinTransaction(
 					ctx,
 					d.repo,
 					func(ctx context.Context, repo port.Repository) error {
-						return singleTransaction(ctx, repo, eventGroup)
+						return singleTransaction(ctx, repo, eventGroupID)
 					},
 				)
 
@@ -155,7 +156,7 @@ func (d DistributeService) scanAndDistribute(ctx context.Context, queueID types.
 						d.logger.WarnContext(
 							ctx,
 							"failed to claim event group, will retry",
-							"event_group_id", eventGroup.EventGroupID,
+							"event_group_id", eventGroupID,
 							"operation", "get_event_group / mark_processing / update_event_group_state",
 							"error", err,
 						)

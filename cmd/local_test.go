@@ -318,7 +318,7 @@ func TestLocalToLocalOutOfOrderEventGroup(t *testing.T) {
 
 	got := h.group(t, id)
 	assertGroupState(t, got, state.Pending, 0)
-	if _, err := h.repo.FindClaimableGroup(h.ctx, 1); !errors.Is(err, repository.ErrUnavailable) {
+	if _, err := h.repo.FindClaimableGroupID(h.ctx, 1); !errors.Is(err, repository.ErrUnavailable) {
 		t.Fatalf("缺少 seq=1 时不应有可领取组，实际错误 %v", err)
 	}
 
@@ -352,8 +352,8 @@ func TestLocalToLocalRejectsDuplicateAndConflictingEvents(t *testing.T) {
 
 	h.mustSubmit(t, id, 1, false, "one")
 
-	if _, err := h.submit(h.ctx, id, 1, false, "one"); !errors.Is(err, repository.ErrAlreadyExists) {
-		t.Fatalf("同 seq 同内容期望 ErrAlreadyExists，实际 %v", err)
+	if _, err := h.submit(h.ctx, id, 1, false, "one"); !errors.Is(err, repository.ErrConflict) {
+		t.Fatalf("同 seq 同内容期望 ErrConflict，实际 %v", err)
 	}
 	if _, err := h.submit(h.ctx, id, 1, false, "different"); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("同 seq 不同内容期望 ErrConflict，实际 %v", err)
