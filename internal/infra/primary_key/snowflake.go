@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
+	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/bwmarrin/snowflake"
 )
 
@@ -12,6 +13,8 @@ type Snowflake struct {
 	node *snowflake.Node
 	once sync.Once
 }
+
+var _ port.RetrievePrimaryKey = (*Snowflake)(nil)
 
 func (s *Snowflake) Get() types.EventID {
 	// 省位数、延寿命：雪花算法给时间戳只留了 41 位，能存的最大毫秒数是 2⁴¹-1（约 69.7 年）

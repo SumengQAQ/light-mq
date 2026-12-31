@@ -11,6 +11,8 @@ type LocalSubscriptions struct {
 	consumers []port.Consumer
 }
 
+var _ port.ConsumerGateway = LocalSubscriptions{}
+
 func NewLocalSubscriptions(consumers []port.Consumer) LocalSubscriptions {
 	return LocalSubscriptions{consumers: consumers}
 }

@@ -77,6 +77,7 @@ func NewMySQLRepo(db DBTX) *MySQLRepo { return &MySQLRepo{db: db} }
 func (m MySQLRepo) WithTx(tx *sqlx.Tx) *MySQLRepo { return &MySQLRepo{db: tx} }
 
 var _ port.Repository = (*MySQLRepo)(nil)
+var _ port.TransactionManager = (*MySQLTransactionManager)(nil)
 
 func isMySQLDuplicate(err error) bool {
 	var mysqlErr *mysql.MySQLError

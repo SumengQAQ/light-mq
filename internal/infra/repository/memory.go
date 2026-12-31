@@ -37,6 +37,7 @@ type MemoryRepo struct {
 }
 
 var _ port.Repository = (*MemoryRepo)(nil)
+var _ port.TransactionManager = (*MemoryTransactionManager)(nil)
 
 func NewMemoryRepo() *MemoryRepo {
 	return &MemoryRepo{

@@ -36,6 +36,8 @@ func GetRepositoryAndTransactionManager(
 
 type systemTime struct{}
 
+var _ port.Time = systemTime{}
+
 func (systemTime) Now() time.Time        { return time.Now() }
 func (systemTime) Sleep(d time.Duration) { time.Sleep(d) }
 

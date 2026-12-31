@@ -17,6 +17,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
+	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/dto"
 )
 
@@ -24,6 +25,8 @@ type RemoteSubscriptions struct {
 	client *http.Client
 	hosts  []string
 }
+
+var _ port.ConsumerGateway = RemoteSubscriptions{}
 
 func NewRemoteSubscriptions(client *http.Client, hosts []string) RemoteSubscriptions {
 	return RemoteSubscriptions{client: client, hosts: hosts}

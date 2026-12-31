@@ -12,6 +12,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/result"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/subscription"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
+	"github.com/SumengQAQ/light-mq/internal/domain/port"
 )
 
 // Consumer 是一个本地消费者：和中间件在同一个进程里，
@@ -21,6 +22,8 @@ type Consumer struct {
 	queueIDs           []types.QueueID
 	pattern            *regexp.Regexp
 }
+
+var _ port.Consumer = (*Consumer)(nil)
 
 func New(applyResultService *app.ApplyResultService) *Consumer {
 	return NewWithPattern(applyResultService, "example_.+")
