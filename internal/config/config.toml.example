@@ -1,0 +1,30 @@
+[server]
+max_retry = 3
+queue_num = 3
+hosts = [
+    "https://example.com",
+]
+
+[database]
+driver = "mysql"
+dsn = "user:password@tcp(127.0.0.1:3306)/lightmq?parseTime=true&charset=utf8mb4&loc=Local"
+max_open_conns = 20
+max_idle_conns = 10
+conn_max_lifetime = "30m"
+conn_max_idle_time = "10m"
+connect_timeout = "5s"
+
+[event]
+max_payload_size = 1048576
+max_group_size = 1000
+
+[timeout]
+unreached = "30s"
+pending = "1m"
+processing = "1m"
+scan_interval = "1s"
+batch_size = 100
+
+[logging]
+level = "info"
+format = "json"
