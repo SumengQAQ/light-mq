@@ -93,10 +93,10 @@ func (m *MemoryRepo) FindClaimableGroupID(
 	}
 
 	if len(eventGroupIDs) == 0 {
-		// 虽然暂时没有可以被读取的事件组不是异常情况，但是要让上面知道才行
+		// 暂时没有可以被读取的事件组不是异常情况，用 ErrEmpty 让上层跳过这一轮
 		return nil, fault.OpError{
 			Op:    Op,
-			Err:   ErrUnavailable,
+			Err:   ErrEmpty,
 			Retry: config.RetryAllowed,
 		}
 	}
@@ -398,7 +398,7 @@ func (m *MemoryRepo) GetEventGroupsWhichUnreachedTimeout(
 	if len(eventGroups) == 0 {
 		return nil, fault.OpError{
 			Op:    Op,
-			Err:   ErrUnavailable,
+			Err:   ErrEmpty,
 			Retry: config.RetryAllowed,
 		}
 	}
@@ -434,7 +434,7 @@ func (m *MemoryRepo) GetEventGroupsWhichPendingTimeout(
 	if len(eventGroups) == 0 {
 		return nil, fault.OpError{
 			Op:    Op,
-			Err:   ErrUnavailable,
+			Err:   ErrEmpty,
 			Retry: config.RetryAllowed,
 		}
 	}
@@ -470,7 +470,7 @@ func (m *MemoryRepo) GetEventGroupsWhichProcessingTimeout(
 	if len(eventGroups) == 0 {
 		return nil, fault.OpError{
 			Op:    Op,
-			Err:   ErrUnavailable,
+			Err:   ErrEmpty,
 			Retry: config.RetryAllowed,
 		}
 	}

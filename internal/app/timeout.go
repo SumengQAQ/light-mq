@@ -11,6 +11,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/fault"
+	"github.com/SumengQAQ/light-mq/internal/infra"
 )
 
 type TimeoutService struct {
@@ -84,8 +85,11 @@ func (t TimeoutService) HandleUnreachedTimeout(ctx context.Context) (err error) 
 			eventGroups, err := t.repo.GetEventGroupsWhichUnreachedTimeout(ctx, t.timeAbstract)
 
 			if err != nil {
+				if errors.Is(err, infra.ErrEmpty) {
+					continue
+				}
 				if isRetryable(err) {
-					t.logger.DebugContext(
+					t.logger.WarnContext(
 						ctx,
 						"failed to find unreached timeout event group, will retry",
 						"operation", "handle unreached timeout event group",
@@ -162,8 +166,11 @@ func (t TimeoutService) HandlePendingTimeout(ctx context.Context) (err error) {
 			eventGroups, err := t.repo.GetEventGroupsWhichPendingTimeout(ctx, t.timeAbstract, t.pendingTimeout)
 
 			if err != nil {
+				if errors.Is(err, infra.ErrEmpty) {
+					continue
+				}
 				if isRetryable(err) {
-					t.logger.DebugContext(
+					t.logger.WarnContext(
 						ctx,
 						"failed to find pending timeout event group, will retry",
 						"operation", "handle pending timeout event group",
@@ -242,8 +249,11 @@ func (t TimeoutService) HandleProcessingTimeout(ctx context.Context) (err error)
 			eventGroups, err := t.repo.GetEventGroupsWhichProcessingTimeout(ctx, t.timeAbstract, t.processingTimeout)
 
 			if err != nil {
+				if errors.Is(err, infra.ErrEmpty) {
+					continue
+				}
 				if isRetryable(err) {
-					t.logger.DebugContext(
+					t.logger.WarnContext(
 						ctx,
 						"failed to find processing timeout event group, will retry",
 						"operation", "handle processing timeout event group",

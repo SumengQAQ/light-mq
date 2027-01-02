@@ -61,7 +61,7 @@ const (
 ### 哨兵错误按层归属
 
 - 领域层：`event/errors.go`、`event_group/errors.go`、`state/errors.go`
-- 基础设施层：`internal/infra/errors.go` 的 `ErrNotFound`、`ErrInvalidState`、`ErrConflict`、`ErrTimeout`、`ErrUnavailable`、`ErrBadResponse`。`repository` 和 `gateway` 用别名复用这些错误值，`gateway` 另有自己特有的 `ErrRequestBuild`、`ErrEncode`、`ErrDecode`
+- 基础设施层：`internal/infra/errors.go` 的 `ErrNotFound`、`ErrInvalidState`、`ErrConflict`、`ErrTimeout`、`ErrUnavailable`、`ErrEmpty`、`ErrBadResponse`。`repository` 和 `gateway` 用别名复用这些错误值，`gateway` 另有自己特有的 `ErrRequestBuild`、`ErrEncode`、`ErrDecode`
 
 `OpError.Err` 指向其中一个。原来应用服务层的 `EventServiceError` 和 `CanDistinguishRetryable` 已删除，`app` 不再定义自己的错误类型。
 
@@ -70,14 +70,14 @@ const (
 仓储层：
 
 ```
-FindClaimableGroupID 无候选              ErrUnavailable     RetryAllowed
+FindClaimableGroupID 无候选              ErrEmpty           RetryAllowed
 AddNewEvent EventID 重复               ErrConflict        RetryForbidden
 AddNewEvent 同 seq（无论内容是否一致） ErrConflict        RetryForbidden
 AddNewEvent 已截止后又来 end           ErrDuplicateEndEvent  RetryForbidden
 AddNewEvent seq 超过结束序号           ErrEventSeqExceedsEnd RetryForbidden
 UpdateEventGroupState / GetEventGroup 找不到组  ErrNotFound   RetryForbidden
 GetEventGroupWithoutTerminal 找不到     ErrNotFound        RetryForbidden
-三个超时扫描无候选                     ErrUnavailable     RetryAllowed
+三个超时扫描无候选                     ErrEmpty           RetryAllowed
 ```
 
 网关层 `Send`：

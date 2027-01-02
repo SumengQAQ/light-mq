@@ -318,7 +318,7 @@ func TestLocalToLocalOutOfOrderEventGroup(t *testing.T) {
 
 	got := h.group(t, id)
 	assertGroupState(t, got, state.Pending, 0)
-	if _, err := h.repo.FindClaimableGroupID(h.ctx, 1); !errors.Is(err, repository.ErrUnavailable) {
+	if _, err := h.repo.FindClaimableGroupID(h.ctx, 1); !errors.Is(err, repository.ErrEmpty) {
 		t.Fatalf("缺少 seq=1 时不应有可领取组，实际错误 %v", err)
 	}
 

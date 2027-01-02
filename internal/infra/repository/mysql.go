@@ -8,17 +8,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
-	"github.com/SumengQAQ/light-mq/internal/fault"
-	"github.com/go-sql-driver/mysql"
-	"github.com/jmoiron/sqlx"
-
 	"github.com/SumengQAQ/light-mq/internal/config"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/entity/event_group"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/event_group_id"
+	"github.com/SumengQAQ/light-mq/internal/domain/module/value/state"
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
+	"github.com/SumengQAQ/light-mq/internal/fault"
+	"github.com/go-sql-driver/mysql"
+	"github.com/jmoiron/sqlx"
+	"github.com/pingcap/failpoint"
 )
 
 func wrapDBError(op string, err error) error {
@@ -105,6 +105,13 @@ func (m MySQLRepo) FindClaimableGroupID(
 			GroupName: eventGroupStateDB.GroupName,
 		})
 	}
+	if len(eventGroupIDs) == 0 {
+		return nil, fault.OpError{
+			Op:    "FindClaimableGroupID",
+			Err:   ErrEmpty,
+			Retry: config.RetryAllowed,
+		}
+	}
 	return eventGroupIDs, nil
 }
 
@@ -147,6 +154,14 @@ func (m MySQLRepo) AddNewEvent(
 		return wrapDBError(Op, err)
 	}
 
+	failpoint.Inject("add_event_after_insert", func() error {
+		return fault.OpError{
+			Op:    "failpoint.add_event_after_insert",
+			Err:   ErrConflict,
+			Retry: config.RetryForbidden,
+		}
+	})
+
 	// 3. 情况 A：新组
 	if !groupExists {
 		endSeq := 0
@@ -174,6 +189,13 @@ func (m MySQLRepo) AddNewEvent(
 				Retry: config.RetryAllowed,
 			}
 		}
+		failpoint.Inject("add_event_after_insert_group_state", func() error {
+			return fault.OpError{
+				Op:    "failpoint.add_event_after_insert_group_state",
+				Err:   ErrUnavailable,
+				Retry: config.RetryAllowed,
+			}
+		})
 		return nil
 	}
 
@@ -206,6 +228,13 @@ func (m MySQLRepo) AddNewEvent(
 				Retry: config.RetryAllowed,
 			}
 		}
+		failpoint.Inject("add_event_after_update_amount", func() error {
+			return fault.OpError{
+				Op:    "failpoint.add_event_after_update_amount",
+				Err:   ErrUnavailable,
+				Retry: config.RetryAllowed,
+			}
+		})
 		return nil
 	}
 
@@ -224,6 +253,13 @@ func (m MySQLRepo) AddNewEvent(
 				Retry: config.RetryAllowed,
 			}
 		}
+		failpoint.Inject("add_event_after_update_amount", func() error {
+			return fault.OpError{
+				Op:    "failpoint.add_event_after_update_amount",
+				Err:   ErrUnavailable,
+				Retry: config.RetryAllowed,
+			}
+		})
 		return nil
 	}
 
@@ -241,6 +277,13 @@ func (m MySQLRepo) AddNewEvent(
 		}
 	}
 	deleted, _ := result.RowsAffected()
+	failpoint.Inject("add_event_after_delete_exceeded", func() error {
+		return fault.OpError{
+			Op:    "failpoint.add_event_after_delete_exceeded",
+			Err:   ErrUnavailable,
+			Retry: config.RetryAllowed,
+		}
+	})
 	_, err = m.db.ExecContext(ctx, `
 		UPDATE group_state
 		SET amount = amount + 1 - ?, `+"`end`"+` = TRUE, end_seq = ?, update_at = ?
@@ -254,6 +297,13 @@ func (m MySQLRepo) AddNewEvent(
 			Retry: config.RetryAllowed,
 		}
 	}
+	failpoint.Inject("add_event_after_update_end", func() error {
+		return fault.OpError{
+			Op:    "failpoint.add_event_after_update_end",
+			Err:   ErrUnavailable,
+			Retry: config.RetryAllowed,
+		}
+	})
 	return nil
 }
 
@@ -281,6 +331,15 @@ func (m MySQLRepo) UpdateEventGroupState(
 	if affected == 0 {
 		return fault.OpError{Op: Op, Err: ErrNotFound, Retry: config.RetryForbidden}
 	}
+
+	failpoint.Inject("update_event_group_state_after_update", func() error {
+		return fault.OpError{
+			Op:    "failpoint.update_event_group_state_after_update",
+			Err:   ErrUnavailable,
+			Retry: config.RetryAllowed,
+		}
+	})
+
 	return nil
 }
 
@@ -357,6 +416,13 @@ func (m MySQLRepo) EnableEventTimer(
 		if err != nil {
 			return wrapDBError(Op, err)
 		}
+		failpoint.Inject("enable_event_timer_after_insert_gaps", func() error {
+			return fault.OpError{
+				Op:    "failpoint.enable_event_timer_after_insert_gaps",
+				Err:   ErrUnavailable,
+				Retry: config.RetryAllowed,
+			}
+		})
 	}
 
 	_, err := m.db.ExecContext(ctx,
@@ -369,6 +435,13 @@ func (m MySQLRepo) EnableEventTimer(
 	if err != nil {
 		return wrapDBError(Op, err)
 	}
+	failpoint.Inject("enable_event_timer_after_upsert", func() error {
+		return fault.OpError{
+			Op:    "failpoint.enable_event_timer_after_upsert",
+			Err:   ErrUnavailable,
+			Retry: config.RetryAllowed,
+		}
+	})
 	return nil
 }
 
@@ -442,7 +515,7 @@ func (m MySQLRepo) GetEventGroupsWhichUnreachedTimeout(
 	if len(groups) == 0 {
 		return nil, fault.OpError{
 			Op:    Op,
-			Err:   ErrUnavailable,
+			Err:   ErrEmpty,
 			Retry: config.RetryAllowed,
 		}
 	}
@@ -482,7 +555,7 @@ func (m MySQLRepo) GetEventGroupsWhichPendingTimeout(
 	if len(groups) == 0 {
 		return nil, fault.OpError{
 			Op:    Op,
-			Err:   ErrUnavailable,
+			Err:   ErrEmpty,
 			Retry: config.RetryAllowed,
 		}
 	}
@@ -520,7 +593,7 @@ func (m MySQLRepo) GetEventGroupsWhichProcessingTimeout(
 	if len(groups) == 0 {
 		return nil, fault.OpError{
 			Op:    Op,
-			Err:   ErrUnavailable,
+			Err:   ErrEmpty,
 			Retry: config.RetryAllowed,
 		}
 	}

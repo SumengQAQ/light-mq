@@ -19,7 +19,7 @@
 
 ### 一、第一阶段：只筛选候选
 
-`FindClaimableGroupID` 按 `queue_id` 做普通查询，找出满足可领取条件的组，返回 `[]EventGroupID`。这一步不加锁，拿到的只是“可能可领取”的候选。没有候选时返回 `ErrUnavailable`（`RetryAllowed`）。
+`FindClaimableGroupID` 按 `queue_id` 做普通查询，找出满足可领取条件的组，返回 `[]EventGroupID`。这一步不加锁，拿到的只是“可能可领取”的候选。没有候选时返回 `ErrEmpty`（`RetryAllowed`），应用层据此跳过这一轮。
 
 ### 二、第二阶段：每个组单独一个事务
 

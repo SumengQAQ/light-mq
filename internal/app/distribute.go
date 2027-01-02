@@ -16,6 +16,7 @@ import (
 	"github.com/SumengQAQ/light-mq/internal/domain/module/value/types"
 	"github.com/SumengQAQ/light-mq/internal/domain/port"
 	"github.com/SumengQAQ/light-mq/internal/fault"
+	"github.com/SumengQAQ/light-mq/internal/infra"
 )
 
 type DistributeService struct {
@@ -126,8 +127,11 @@ func (d DistributeService) scanAndDistribute(ctx context.Context, queueID types.
 			)
 
 			if err != nil {
+				if errors.Is(err, infra.ErrEmpty) {
+					continue
+				}
 				if isRetryable(err) {
-					d.logger.DebugContext(
+					d.logger.WarnContext(
 						ctx,
 						"failed to find claimable event group, will retry",
 						"queue_id", queueID,

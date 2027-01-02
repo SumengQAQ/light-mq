@@ -170,7 +170,7 @@ func TestMySQLIntegrationAddNewEvent(t *testing.T) {
 	if group.State != state.Processing {
 		t.Fatalf("期望 Processing，实际 %v", group.State)
 	}
-	if ids, err := repo.FindClaimableGroupID(ctx, 1); err != nil || len(ids) != 0 {
+	if ids, err := repo.FindClaimableGroupID(ctx, 1); !errors.Is(err, ErrEmpty) || len(ids) != 0 {
 		t.Fatalf("Processing 组不应可领取: ids=%+v err=%v", ids, err)
 	}
 	if _, err := repo.GetEventGroupWithoutTerminal(ctx, id); err != nil {
@@ -298,8 +298,8 @@ func TestMySQLIntegrationTimeouts(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CleanUpTimeoutTable 失败: %v", err)
 	}
-	if _, err := repo.GetEventGroupsWhichUnreachedTimeout(ctx, mt); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("清理后无候选应返回 ErrUnavailable，实际 %v", err)
+	if _, err := repo.GetEventGroupsWhichUnreachedTimeout(ctx, mt); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("清理后无候选应返回 ErrEmpty，实际 %v", err)
 	}
 
 	// 推进到超过 1 分钟：Pending 超时只返回未收齐的 pendingID

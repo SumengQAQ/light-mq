@@ -9,4 +9,5 @@ var (
 	ErrConflict     = infra.ErrConflict
 	ErrTimeout      = infra.ErrTimeout
 	ErrUnavailable  = infra.ErrUnavailable
+	ErrEmpty        = infra.ErrEmpty
 )

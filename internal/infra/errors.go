@@ -12,5 +12,7 @@ var (
 	ErrConflict     = errors.New("conflict")
 	ErrTimeout      = errors.New("timeout")
 	ErrUnavailable  = errors.New("unavailable")
-	ErrBadResponse  = errors.New("bad response")
+	// ErrEmpty 表示查询成功但没有符合条件的数据，空集合不是基础设施故障。
+	ErrEmpty       = errors.New("empty")
+	ErrBadResponse = errors.New("bad response")
 )

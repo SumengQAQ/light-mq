@@ -102,7 +102,7 @@ func TestFindClaimableGroupID(t *testing.T) {
 				eventStateTableNextPK: 4,
 			},
 			want: nil,
-			err:  ErrUnavailable,
+			err:  ErrEmpty,
 		},
 		{
 			name: "有一个收集齐的事件组",
@@ -193,7 +193,7 @@ func TestFindClaimableGroupID(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			want: nil,
-			err:  ErrUnavailable,
+			err:  ErrEmpty,
 		},
 		{
 			name: "不会收集处于Success状态的事件组",
@@ -236,7 +236,7 @@ func TestFindClaimableGroupID(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			want: nil,
-			err:  ErrUnavailable,
+			err:  ErrEmpty,
 		},
 		{
 			name: "不会收集处于Dead状态的事件组",
@@ -279,7 +279,7 @@ func TestFindClaimableGroupID(t *testing.T) {
 				eventStateTableNextPK: 2,
 			},
 			want: nil,
-			err:  ErrUnavailable,
+			err:  ErrEmpty,
 		},
 	}
 
@@ -1103,7 +1103,7 @@ func TestGetEventGroupsWhichUnreachedTimeout(t *testing.T) {
 			eventStateTableNextPK:   2,
 			eventTimeoutTableNextPK: 4,
 		}
-		wantErr := ErrUnavailable
+		wantErr := ErrEmpty
 		if got, err := memoryRepo.GetEventGroupsWhichUnreachedTimeout(
 			context.Background(),
 			mockTime,
@@ -1121,7 +1121,7 @@ func TestGetEventGroupsWhichUnreachedTimeout(t *testing.T) {
 			},
 			eventTimeoutTableNextPK: 2,
 		}
-		wantErr := ErrUnavailable
+		wantErr := ErrEmpty
 		if got, err := memoryRepo.GetEventGroupsWhichUnreachedTimeout(
 			context.Background(),
 			mockTime,
@@ -1221,7 +1221,7 @@ func TestGetEventGroupsWhichPendingTimeout(t *testing.T) {
 
 	for _, tt := range test {
 		t.Run(tt.name, func(t *testing.T) {
-			wantErr := ErrUnavailable
+			wantErr := ErrEmpty
 			if got, err := tt.memoryRepo.GetEventGroupsWhichPendingTimeout(
 				context.Background(),
 				mockTime,
@@ -1327,7 +1327,7 @@ func TestGetEventGroupsWhichProcessingTimeout(t *testing.T) {
 
 	for _, tt := range test {
 		t.Run(tt.name, func(t *testing.T) {
-			wantErr := ErrUnavailable
+			wantErr := ErrEmpty
 			if got, err := tt.memoryRepo.GetEventGroupsWhichProcessingTimeout(
 				context.Background(),
 				mockTime,
