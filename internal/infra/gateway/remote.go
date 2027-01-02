@@ -86,6 +86,14 @@ func (r RemoteSubscriptions) GetSubscriptions(
 
 			resp, err := r.client.Do(req)
 			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					resultChan <- requestResult{
+						Err: fmt.Errorf("host %s: %w",
+							host,
+							err,
+						)}
+					return
+				}
 				if errors.Is(err, context.DeadlineExceeded) {
 					resultChan <- requestResult{
 						Err: fmt.Errorf("host %s: %w",
